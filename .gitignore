@@ -1,0 +1,23 @@
+# Upstream mjlab source, downloaded separately (not part of this repo)
+mjlab-main/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Training outputs
+logs/
+outputs/
+wandb/
+runs/
+*.onnx
+*.pt
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

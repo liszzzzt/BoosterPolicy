@@ -1,0 +1,4 @@
+# Tier 0 runs with plain MuJoCo; use the same 4.0.x line that mjlab pins.
+mujoco~=4.0.1
+numpy
+pytest

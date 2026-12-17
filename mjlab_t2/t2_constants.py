@@ -1,0 +1,145 @@
+"""Single source of truth for Booster T2 numbers used in training and tests.
+
+Sources (see the first-run spec for the reasoning behind each choice):
+  - Model: Booster Studio built-in T2 (revision 2026.08.2), copied from the
+    kitchen project's robot_t2.basset into assets/t2_studio/.
+  - Joint order and default pose: booster_deploy/robots/t2.py (official).
+  - Leg, waist, shoulder and elbow gains: booster_deploy T2 walking config.
+  - Wrist and head gains: kitchen project, moveit2_control.py.
+"""
+
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Model files
+# ---------------------------------------------------------------------------
+
+ASSET_DIR = Path(__file__).resolve().parent / "assets" / "t2_studio"
+STUDIO_XML = ASSET_DIR / "T2_v1p2_31dof_revo2.xml"
+STUDIO_SOURCE_REVISION = "2026.08.2"
+STUDIO_SOURCE_SHA256 = "2e787e572f99720cb571e0dad0a7bbe9c75fd510dab163937052c64a6acf7352"
+
+# Total mass of the Studio model (all bodies, hands included).
+EXPECTED_TOTAL_MASS_KG = 42.358
+
+ROOT_BODY = "trunk"
+IMU_SITE = "imu"
+
+# ---------------------------------------------------------------------------
+# Joints, in Booster's official order (booster_deploy/robots/t2.py)
+# ---------------------------------------------------------------------------
+
+HEAD_JOINTS = ["aa_head_yaw_joint", "head_pitch_joint"]
+LEFT_ARM_JOINTS = [
+    "left_shoulder_pitch_joint", "left_shoulder_roll_joint",
+    "left_elbow_pitch_joint", "left_elbow_yaw_joint",
+    "left_wrist_pitch_joint", "left_wrist_yaw_joint", "left_wrist_roll_joint",
+]
+RIGHT_ARM_JOINTS = [name.replace("left_", "right_") for name in LEFT_ARM_JOINTS]
+WAIST_JOINTS = ["waist_pitch_joint", "waist_roll_joint", "waist_yaw_joint"]
+LEFT_LEG_JOINTS = [
+    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
+    "left_knee_pitch_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
+]
+RIGHT_LEG_JOINTS = [name.replace("left_", "right_") for name in LEFT_LEG_JOINTS]
+
+JOINT_NAMES = (
+    HEAD_JOINTS + LEFT_ARM_JOINTS + RIGHT_ARM_JOINTS
+    + WAIST_JOINTS + LEFT_LEG_JOINTS + RIGHT_LEG_JOINTS
+)  # 31 body joints
+
+POLICY_JOINTS = WAIST_JOINTS + LEFT_LEG_JOINTS + RIGHT_LEG_JOINTS  # 15, actor output
+ARM_JOINTS = LEFT_ARM_JOINTS + RIGHT_ARM_JOINTS  # 14, follow the arm reference
+
+# Default pose (official, Booster T2 walking config): straight legs, arms down.
+DEFAULT_JOINT_POS = dict(zip(JOINT_NAMES, [
+    0.0, 0.0,
+    0.2, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0,
+    0.2, 1.3, 0.0, 0.5, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+]))
+
+# ---------------------------------------------------------------------------
+# Gains (kp in Nm/rad, kd in Nm*s/rad)
+# ---------------------------------------------------------------------------
+
+def _per_side(left_gains: dict) -> dict:
+    """Copy left-side entries to the matching right-side joints."""
+    gains = dict(left_gains)
+    for name, value in left_gains.items():
+        if name.startswith("left_"):
+            gains[name.replace("left_", "right_")] = value
+    return gains
+
+
+JOINT_GAINS = _per_side({
+    # Head: kitchen project
+    "aa_head_yaw_joint": (40.0, 2.0),
+    "head_pitch_joint": (40.0, 2.0),
+    # Shoulders and elbows: Booster T2 walking config
+    "left_shoulder_pitch_joint": (67.1133, 2.1362),
+    "left_shoulder_roll_joint": (54.0854, 1.7215),
+    "left_elbow_pitch_joint": (54.0854, 1.7215),
+    "left_elbow_yaw_joint": (54.0854, 1.7215),
+    # Wrists: kitchen project
+    "left_wrist_pitch_joint": (20.0, 1.5),
+    "left_wrist_yaw_joint": (30.0, 2.0),
+    "left_wrist_roll_joint": (10.0, 0.5),
+    # Waist and legs: Booster T2 walking config
+    "waist_pitch_joint": (155.9961, 1.7215),
+    "waist_roll_joint": (206.9129, 1.7215),
+    "waist_yaw_joint": (110.9343, 3.5311),
+    "left_hip_pitch_joint": (110.9343, 3.5311),
+    "left_hip_roll_joint": (110.9343, 3.5311),
+    "left_hip_yaw_joint": (110.9343, 3.5311),
+    "left_knee_pitch_joint": (110.9343, 3.5311),
+    "left_ankle_pitch_joint": (141.7042, 1.7215),
+    "left_ankle_roll_joint": (52.6468, 1.7215),
+})
+
+# kd on these joints is randomized per robot between Booster's value and the
+# critically damped joint-level value (spec, section 9).
+KD_RANDOM_RANGE = _per_side({
+    "waist_pitch_joint": (1.7215, 4.96),
+    "waist_roll_joint": (1.7215, 6.59),
+    "left_ankle_pitch_joint": (1.7215, 4.51),
+})
+
+# Effort limits (Nm), official, equal to the Studio motor ctrlrange.
+EFFORT_LIMITS = _per_side({
+    "aa_head_yaw_joint": 22.0, "head_pitch_joint": 22.0,
+    "left_shoulder_pitch_joint": 74.0, "left_shoulder_roll_joint": 60.0,
+    "left_elbow_pitch_joint": 60.0, "left_elbow_yaw_joint": 60.0,
+    "left_wrist_pitch_joint": 22.0, "left_wrist_yaw_joint": 22.0,
+    "left_wrist_roll_joint": 22.0,
+    "waist_pitch_joint": 138.0, "waist_roll_joint": 144.0, "waist_yaw_joint": 135.0,
+    "left_hip_pitch_joint": 135.0, "left_hip_roll_joint": 135.0,
+    "left_hip_yaw_joint": 135.0, "left_knee_pitch_joint": 135.0,
+    "left_ankle_pitch_joint": 132.0, "left_ankle_roll_joint": 72.0,
+})
+
+# Tighter soft limits (rad) for the joint-limit penalty only; the official
+# ranges stay as hard limits in the model. Proposed, finalized in the viewer.
+SOFT_LIMIT_OVERRIDES = _per_side({
+    "left_hip_pitch_joint": (-1.8, 1.0),
+    "left_hip_yaw_joint": (-1.0, 1.0),
+    "waist_yaw_joint": (-1.0, 1.0),
+})
+
+# ---------------------------------------------------------------------------
+# Parts added to the model by t2_model.py
+# ---------------------------------------------------------------------------
+
+HAND_BODIES = {"left": "left_revo2_hand", "right": "right_revo2_hand"}
+WRIST_BODIES = {"left": "left_wrist_roll_link", "right": "right_wrist_roll_link"}
+FOOT_BODIES = {"left": "left_ankle_roll_link", "right": "right_ankle_roll_link"}
+FOOT_GEOMS = {"left": "left_ankle_collision", "right": "right_ankle_collision"}
+PALM_GEOMS = {"left": "left_revo2_palm_collision", "right": "right_revo2_palm_collision"}
+SOLE_SITES = {"left": "left_foot_sole", "right": "right_foot_sole"}
+PAYLOAD_BODIES = {"left": "left_payload", "right": "right_payload"}
+PALM_SITES = {"left": "left_palm", "right": "right_palm"}  # existing Studio sites
+ANGMOM_SENSOR = "root_angmom"
+
+FINGER_KEYWORDS = ("thumb", "index", "middle", "ring", "pinky")

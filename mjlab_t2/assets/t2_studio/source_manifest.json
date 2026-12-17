@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "id": "robot_t2",
+  "name": "T2",
+  "type": "asset",
+  "asset_type": "robot",
+  "robot_model": "T2",
+  "origin": "builtin",
+  "deletable": false,
+  "version": "1.0.0",
+  "author": "Booster",
+  "description": "T2 humanoid robot template",
+  "tags": [
+    "robot",
+    "t2",
+    "humanoid"
+  ],
+  "thumbnail": {
+    "path": "thumbnail.webp",
+    "mime_type": "image/webp",
+    "sha256": "5ed59997d503050ab561a7c89ace406038c8eff2845b1dd66e1d8feb5d38544c"
+  },
+  "mjspec_zip": "model.mjspec.zip",
+  "sceneEdit": {
+    "op": "attach_robot",
+    "params": {
+      "template": "T2"
+    }
+  },
+  "runtime_extensions": [
+    {
+      "point": "extension_process",
+      "name": "detection_extension",
+      "params": {
+        "field_type": "adult_size",
+        "yolo_export_enabled": "false",
+        "yolo_export_dir": "./yolo_dataset",
+        "yolo_export_skip_interval": "6"
+      }
+    },
+    {
+      "point": "extension_process",
+      "name": "rgb_publisher_extension",
+      "params": {
+        "enable_compression": "true",
+        "jpeg_quality": "88"
+      }
+    },
+    {
+      "point": "extension_process",
+      "name": "speaker_relay_extension",
+      "params": {
+        "topic": "/speaker_audio"
+      }
+    },
+    {
+      "point": "extension_process",
+      "name": "pulse_speaker_bridge_extension",
+      "params": {
+        "source": "alsa_output.usb-booster-virtual.monitor",
+        "topic": "/speaker_audio"
+      }
+    },
+    {
+      "point": "extension_process",
+      "name": "pulse_microphone_bridge_extension",
+      "params": {
+        "source": "alsa_input.usb-booster-virtual",
+        "fifo": "/tmp/booster_mic_fifo",
+        "sample_rate": "16000",
+        "volume": "1.0"
+      }
+    },
+    {
+      "point": "extension_process",
+      "name": "depth_publisher_extension",
+      "params": {}
+    },
+    {
+      "point": "extension_process",
+      "name": "pose_publisher_extension",
+      "params": {}
+    },
+    {
+      "point": "extension_process",
+      "name": "e1r_3d_lidar_control",
+      "params": {}
+    }
+  ],
+  "created_at": "2026-01-01T00:00:02Z",
+  "builtin_id": "builtin-asset-robot_t2",
+  "builtin_revision": "2026.08.2"
+}
