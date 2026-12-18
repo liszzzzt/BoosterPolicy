@@ -1,0 +1,218 @@
+"""T2-specific MDP terms that mjlab does not provide.
+
+  payload_mass            event: 0-2 kg point mass in each hand (curriculum)
+  kd_absolute             event: kd drawn from an absolute range (3 joints)
+  payload_masses          critic observation: the two payload masses
+  trunk_height            critic observation: trunk height above the floor
+  standing_stance         reward: feet side by side when the command is zero
+  joint_pos_limits_t2     reward: mjlab's soft-limit penalty, with T2 overrides
+  waist_std_with_arms     curriculum: double waist posture stds once arms move
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import torch
+
+from mjlab.managers.event_manager import requires_model_fields
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.utils.lab_api.math import quat_apply_inverse, yaw_quat
+from mjlab.utils.lab_api.string import resolve_matching_names_values
+
+from mjlab_t2 import t2_constants as C
+
+from .arm_reference import piecewise_linear
+
+if TYPE_CHECKING:
+  from mjlab.entity import Entity
+  from mjlab.envs import ManagerBasedRlEnv
+
+_ROBOT = SceneEntityCfg("robot")
+
+
+def _all_envs(env, env_ids):
+  if env_ids is None:
+    return torch.arange(env.num_envs, device=env.device)
+  return env_ids.to(env.device, dtype=torch.long)
+
+
+# -- events ---------------------------------------------------------------------
+
+
+@requires_model_fields("body_mass", "body_ipos")
+def payload_mass(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor | None,
+  max_mass_schedule: tuple[tuple[float, float], ...],
+  steps_per_iteration: int = 24,
+  load_prob: float = 0.5,
+  com_radius: float = 0.05,
+  asset_cfg: SceneEntityCfg = _ROBOT,
+) -> None:
+  """Set each payload body to a random point mass (or 0) at a random offset.
+
+  Spec: from iteration 5,000 up to 1 kg, from 7,500 up to 2 kg; each hand
+  loaded with probability 0.5; centre of mass within 5 cm of the palm.
+  The payload bodies have zero inertia, so this is an exact point mass.
+  """
+  env_ids = _all_envs(env, env_ids)
+  asset: Entity = env.scene[asset_cfg.name]
+  local, _ = asset.find_bodies(list(C.PAYLOAD_BODIES.values()), preserve_order=True)
+  body_ids = asset.indexing.body_ids[torch.tensor(local, device=env.device)]
+  k, nb = len(env_ids), len(local)
+
+  iteration = env.common_step_counter / steps_per_iteration
+  max_mass = piecewise_linear(max_mass_schedule, iteration)
+  loaded = torch.rand(k, nb, device=env.device) < load_prob
+  mass = torch.rand(k, nb, device=env.device) * max_mass * loaded
+
+  # Uniform point inside a ball of radius com_radius.
+  direction = torch.nn.functional.normalize(torch.randn(k, nb, 3, device=env.device), dim=-1)
+  radius = com_radius * torch.rand(k, nb, 1, device=env.device) ** (1.0 / 3.0)
+
+  grid = (env_ids[:, None], body_ids[None, :])
+  env.sim.model.body_mass[grid] = mass
+  env.sim.model.body_ipos[grid] = direction * radius
+
+
+@requires_model_fields("actuator_biasprm")
+def kd_absolute(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor | None,
+  kd_ranges: dict[str, tuple[float, float]],
+  asset_cfg: SceneEntityCfg = _ROBOT,
+) -> None:
+  """Draw kd from an absolute range for the named joints (kp untouched).
+
+  Run after mjlab's pd_gains event so it overrides only the kd of these joints.
+  """
+  env_ids = _all_envs(env, env_ids)
+  asset: Entity = env.scene[asset_cfg.name]
+  for name, (lo, hi) in kd_ranges.items():
+    local, _ = asset.find_actuators([f"^{name}$"])
+    ctrl = asset.indexing.ctrl_ids[local[0]]
+    kd = torch.empty(len(env_ids), device=env.device).uniform_(lo, hi)
+    env.sim.model.actuator_biasprm[env_ids, ctrl, 2] = -kd
+
+
+# -- observations ---------------------------------------------------------------
+
+
+def payload_masses(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  asset: Entity = env.scene[asset_cfg.name]
+  local, _ = asset.find_bodies(list(C.PAYLOAD_BODIES.values()), preserve_order=True)
+  body_ids = asset.indexing.body_ids[torch.tensor(local, device=env.device)]
+  mass = env.sim.model.body_mass
+  if mass.dim() == 1:  # not expanded per world (payload event disabled)
+    return mass[body_ids].unsqueeze(0).expand(env.num_envs, -1).clone()
+  return mass[:, body_ids]
+
+
+def trunk_height(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  asset: Entity = env.scene[asset_cfg.name]
+  return asset.data.root_link_pos_w[:, 2:3]
+
+
+# -- rewards ----------------------------------------------------------------------
+
+
+class standing_stance:
+  """Feet side by side when the command is zero (spec "standing stance").
+
+  r = exp(-[(dx/0.05)^2 + ((|dy| - w0)/0.05)^2 + (dpsi/0.2)^2])
+  dx, dy: left sole minus right sole, in the trunk heading (yaw) frame.
+  w0: sole spacing at the default pose. dpsi: foot yaw difference.
+  Zero whenever the command is not (near) zero.
+  """
+
+  def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+    asset: Entity = env.scene["robot"]
+    self.site_ids, _ = asset.find_sites(
+      [C.SOLE_SITES["left"], C.SOLE_SITES["right"]], preserve_order=True
+    )
+    self.body_ids, _ = asset.find_bodies(
+      [C.FOOT_BODIES["left"], C.FOOT_BODIES["right"]], preserve_order=True
+    )
+    self.w0 = cfg.params["default_spacing"]
+
+  def __call__(
+    self,
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    default_spacing: float,
+    std_xy: float = 0.05,
+    std_yaw: float = 0.2,
+    command_threshold: float = 0.05,
+  ) -> torch.Tensor:
+    asset: Entity = env.scene["robot"]
+    sole = asset.data.site_pos_w[:, self.site_ids]  # (n, 2, 3)
+    d_w = sole[:, 0] - sole[:, 1]
+    heading = yaw_quat(asset.data.root_link_quat_w)
+    d = quat_apply_inverse(heading, d_w)
+    fq = asset.data.body_link_quat_w[:, self.body_ids]  # (n, 2, 4) wxyz
+    yaw = torch.atan2(
+      2 * (fq[..., 0] * fq[..., 3] + fq[..., 1] * fq[..., 2]),
+      1 - 2 * (fq[..., 2] ** 2 + fq[..., 3] ** 2),
+    )
+    dpsi = torch.atan2(torch.sin(yaw[:, 0] - yaw[:, 1]), torch.cos(yaw[:, 0] - yaw[:, 1]))
+    err = (
+      (d[:, 0] / std_xy) ** 2
+      + ((d[:, 1].abs() - self.w0) / std_xy) ** 2
+      + (dpsi / std_yaw) ** 2
+    )
+    cmd = env.command_manager.get_command(command_name)
+    standing = cmd.norm(dim=-1) < command_threshold
+    return torch.exp(-err) * standing.float()
+
+
+class joint_pos_limits_t2:
+  """mjlab's joint_pos_limits (penalise actual angles beyond the soft limits),
+  with SOFT_LIMIT_OVERRIDES replacing the 0.9 x range limits where given."""
+
+  def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+    asset: Entity = env.scene["robot"]
+    lim = asset.data.soft_joint_pos_limits[0].clone()  # (nj, 2)
+    names = asset.joint_names
+    for name, (lo, hi) in C.SOFT_LIMIT_OVERRIDES.items():
+      j = names.index(name)
+      lim[j, 0], lim[j, 1] = lo, hi
+    self.lim = lim
+
+  def __call__(self, env: ManagerBasedRlEnv) -> torch.Tensor:
+    q = env.scene["robot"].data.joint_pos
+    below = (self.lim[:, 0] - q).clamp(min=0.0)
+    above = (q - self.lim[:, 1]).clamp(min=0.0)
+    return (below + above).sum(dim=-1)
+
+
+# -- curriculum -------------------------------------------------------------------
+
+
+def waist_std_with_arms(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor,
+  reward_name: str,
+  command_name: str,
+  factor: float = 2.0,
+) -> dict[str, torch.Tensor]:
+  """Once the arm reference alpha is above 0, multiply the waist posture stds
+  (walking and running) by `factor`. One-way switch."""
+  del env_ids
+  term = env.reward_manager.get_term_cfg(reward_name).func
+  arm = env.command_manager.get_term(command_name)
+  if not hasattr(term, "_t2_waist_doubled"):
+    term._t2_waist_doubled = False
+  if arm.alpha > 0.0 and not term._t2_waist_doubled:
+    asset: Entity = env.scene["robot"]
+    cfg = env.reward_manager.get_term_cfg(reward_name)
+    _, joint_names = asset.find_joints(
+      cfg.params["asset_cfg"].joint_names, preserve_order=cfg.params["asset_cfg"].preserve_order
+    )
+    idx, _, _ = resolve_matching_names_values({"waist_.*": 1.0}, joint_names)
+    term.std_walking[idx] *= factor
+    term.std_running[idx] *= factor
+    term._t2_waist_doubled = True
+  return {"waist_std_doubled": torch.tensor(float(term._t2_waist_doubled))}
+

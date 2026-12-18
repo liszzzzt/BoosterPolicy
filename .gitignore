@@ -21,3 +21,6 @@ runs/
 .vscode/
 .idea/
 .DS_Store
+
+# MuJoCo writes this on warnings
+MUJOCO_LOG.TXT

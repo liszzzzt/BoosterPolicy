@@ -120,11 +120,17 @@ EFFORT_LIMITS = _per_side({
     "left_ankle_pitch_joint": 132.0, "left_ankle_roll_joint": 72.0,
 })
 
-# Tighter soft limits (rad) for the joint-limit penalty only; the official
-# ranges stay as hard limits in the model. Proposed, finalized in the viewer.
+# Soft limits (rad) for the joint-limit penalty that replace the default
+# "90% of the range" rule; the official ranges stay as hard limits in the model.
+# Hips / waist yaw: tighter, proposed in the spec, finalized in the viewer.
+# Knee: the knee range is [0, 2.583], so the straight-leg default (0) sits on
+# the hard stop and the 90% rule would put the soft limit at 0.129 rad. That
+# would penalize standing straight every step while the posture reward asks
+# for 0, so the knee keeps its hard lower stop and the 90% upper value.
 SOFT_LIMIT_OVERRIDES = _per_side({
     "left_hip_pitch_joint": (-1.8, 1.0),
     "left_hip_yaw_joint": (-1.0, 1.0),
+    "left_knee_pitch_joint": (0.0, 2.4540),
     "waist_yaw_joint": (-1.0, 1.0),
 })
 
