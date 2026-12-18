@@ -8,6 +8,7 @@ spec doc ("First PPO run").
 from __future__ import annotations
 
 import math
+import os
 from functools import lru_cache
 
 from mjlab.envs import ManagerBasedRlEnvCfg
@@ -321,5 +322,8 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist.ranges.ang_vel_z = (-0.8, 0.8)
     arm = cfg.commands["arm_ref"]
     assert isinstance(arm, t2_mdp.ArmReferenceCommandCfg)
-    arm.alpha_override = 0.6
+    # Arm amplitude in play mode. mjlab's play command can't change task
+    # settings, so it is read from an environment variable:
+    #   T2_PLAY_ARM_ALPHA=0 play Mjlab-T2-Velocity-Flat   (arms still)
+    arm.alpha_override = float(os.environ.get("T2_PLAY_ARM_ALPHA", "0.6"))
   return cfg
