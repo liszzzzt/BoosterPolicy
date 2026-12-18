@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "onnxruntime"]
 
 [project.entry-points."mjlab.tasks"]
 t2 = "mjlab_t2.velocity"
