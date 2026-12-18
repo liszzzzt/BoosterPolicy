@@ -16,6 +16,7 @@ from mjlab.envs.mdp import dr
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
+from mjlab.managers.metrics_manager import MetricsTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -30,6 +31,7 @@ from mjlab_t2 import t2_constants as C
 from mjlab_t2.t2_robot import T2_ACTION_SCALE, get_t2_robot_cfg
 
 from . import mdp as t2_mdp
+from .sim_cfg import T2SimulationCfg
 
 STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
 
@@ -81,6 +83,7 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   assert cfg.scene.terrain is not None
   cfg.scene.terrain.terrain_type = "plane"
   cfg.scene.terrain.terrain_generator = None
+  cfg.sim = T2SimulationCfg.from_base(cfg.sim)  # silences solver-iteration prints
   cfg.sim.nconmax = None
   cfg.sim.njmax = 600  # Studio feet use condim 6 (more rows per contact than G1)
   cfg.sim.mujoco.ccd_iterations = 50
@@ -303,6 +306,9 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.curriculum["waist_std"] = CurriculumTermCfg(
     func=t2_mdp.waist_std_with_arms, params={"reward_name": "pose", "command_name": "arm_ref"}
   )
+
+  # ---------------------------------------------------------------- metrics
+  cfg.metrics["solver_at_limit"] = MetricsTermCfg(func=t2_mdp.solver_at_limit, per_substep=True)
 
   # ---------------------------------------------------------------- play
   if play:

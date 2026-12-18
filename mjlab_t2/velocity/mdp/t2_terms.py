@@ -216,3 +216,18 @@ def waist_std_with_arms(
     term._t2_waist_doubled = True
   return {"waist_std_doubled": torch.tensor(float(term._t2_waist_doubled))}
 
+
+
+# -- metrics ----------------------------------------------------------------------
+
+
+def solver_at_limit(env: ManagerBasedRlEnv) -> torch.Tensor:
+  """1 where the physics solver used all its iterations on this step, else 0.
+
+  Logged per physics substep; the episode mean is the fraction of steps where
+  the contact solve was cut off before converging.
+  """
+  import warp as wp
+
+  niter = wp.to_torch(env.sim.wp_data.solver_niter)
+  return (niter >= env.cfg.sim.mujoco.iterations).float()

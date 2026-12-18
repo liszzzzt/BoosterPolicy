@@ -13,6 +13,7 @@ cached after that.
 | `04_standing_contacts` | Robots standing with zero output: both feet in contact, feet carry the weight, no self-contact, every reward term finite, standing-stance reward ≈ 1 |
 | `05_payload` | Payload schedule (0 / ≤1 kg / ≤2 kg by iteration), 50% of hands loaded, CoM within 5 cm, critic sees the masses |
 | `06_viewer` | Not a test: how to watch the task in the viewer |
+| `07_speed` | Not a test: benchmark of what makes the simulation slow |
 
 Expected: **21 passed** in about a minute.
 
@@ -42,5 +43,8 @@ Uses the GPU when one is available. Options: `T1_DEVICE=cpu` forces CPU,
 * Zero-output robots slowly tip over after 2–3 s: the ankle PD alone is barely
   stiffer than gravity's tipping torque. `04` checks only the first 0.6 s and
   prints how many tip over by 3 s, for information.
+* MuJoCo Warp's "solver iterations limit reached" prints are switched off
+  (`mjlab_t2/velocity/sim_cfg.py`); how often it happens is logged instead as
+  `Episode_Metrics/solver_at_limit`. Other overflow warnings still print.
 * The Studio XML's own `timestep` / `impratio` / `tolerance` are ignored (mjlab's
   5 ms step and solver settings are used). The warning about this is expected.

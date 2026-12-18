@@ -11,6 +11,7 @@ from .t2_terms import (
   kd_absolute,
   payload_mass,
   payload_masses,
+  solver_at_limit,
   standing_stance,
   trunk_height,
   waist_std_with_arms,
