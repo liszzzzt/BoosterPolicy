@@ -40,7 +40,7 @@ STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
 # length is one number. Run 2: 3,000 iterations -> 0.3 (agreed 19 Dec).
 RUN_ITERATIONS = 3000
 RUN_SCALE = RUN_ITERATIONS / 10_000
-RUN_NAME = "run2"
+RUN_NAME = "run3"
 
 
 def sched(iteration: float) -> float:
@@ -182,6 +182,11 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   del actor["base_lin_vel"]  # not available on the real robot without drift
   del actor["height_scan"]
   actor["base_ang_vel"].params["sensor_name"] = "robot/angular-velocity"  # Studio IMU gyro
+  # Run 3: random 0-20 ms sensor delay (0-1 policy step, resampled per robot)
+  # on the proprioceptive inputs, like a real robot's sensor and bus latency.
+  for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
+    actor[name].delay_min_lag = 0
+    actor[name].delay_max_lag = 1
   for group in ("actor", "critic"):
     for name in ("joint_pos", "joint_vel"):
       # All 31 body joints (arms included), in Booster order.
@@ -309,6 +314,10 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     func=mdp.self_collision_cost,
     weight=-1.0,
     params={"sensor_name": "self_collision", "force_threshold": 10.0},
+  )
+  # Run 3: discourage stepping in place after a stop.
+  rw["stand_still"] = RewardTermCfg(
+    func=t2_mdp.stand_still_feet, weight=-1.0, params={"command_name": "twist"}
   )
   rw["standing_stance"] = RewardTermCfg(
     func=t2_mdp.standing_stance,

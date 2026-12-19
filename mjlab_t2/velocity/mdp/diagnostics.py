@@ -10,6 +10,8 @@ Per policy joint j (15; short names like L_hip_pitch, waist_roll):
   lim_dist_<j>    mean distance past the soft limit (rad, 0 when inside)
   tau_frac_<j>    mean |torque| / that robot's torque limit
   tau_sat_<j>     fraction of steps at >= 98% of the torque limit
+  vel_over50_<j>  fraction of steps above 50% of Booster's official max speed
+                  (run 3; says whether a speed-torque motor model is needed)
 Arms (14 joints together):
   lim_frac_arms   fraction of steps any arm joint is past its soft limit
 Gait, per foot (L / R):
@@ -76,6 +78,7 @@ class T2Diagnostics:
     act_local = [self.robot.find_actuators([f"^{j}$"])[0][0] for j in C.POLICY_JOINTS]
     self.pol_act = torch.tensor(act_local, device=dev)
     self.pol_ctrl = self.robot.indexing.ctrl_ids[self.pol_act]
+    self.max_speed = torch.tensor([C.MAX_JOINT_SPEED[j] for j in C.POLICY_JOINTS], device=dev)
     self.knee_ids = torch.tensor(
       [names.index("left_knee_pitch_joint"), names.index("right_knee_pitch_joint")], device=dev
     )
@@ -154,6 +157,11 @@ class T2Diagnostics:
       v[f"tau_frac_{short_name(j)}"] = frac[:, k]
       v[f"tau_sat_{short_name(j)}"] = (frac[:, k] >= SATURATION).float()
 
+    # Joint speed against the official maximum.
+    over50 = d.joint_vel[:, self.pol_ids].abs() > 0.5 * self.max_speed
+    for k, j in enumerate(C.POLICY_JOINTS):
+      v[f"vel_over50_{short_name(j)}"] = over50[:, k].float()
+
     # Gait.
     contact = (self.env.scene["feet_ground_contact"].data.found > 0).view(self.n, -1)[:, :2]
     height = self.env.scene["foot_height_scan"].data.heights.view(self.n, -1)[:, :2]
@@ -227,7 +235,7 @@ def diagnostic_metric_cfgs() -> dict[str, MetricsTermCfg]:
   keys = []
   for j in C.POLICY_JOINTS:
     s = short_name(j)
-    keys += [f"lim_frac_{s}", f"lim_dist_{s}", f"tau_frac_{s}", f"tau_sat_{s}"]
+    keys += [f"lim_frac_{s}", f"lim_dist_{s}", f"tau_frac_{s}", f"tau_sat_{s}", f"vel_over50_{s}"]
   keys += ["lim_frac_arms"]
   for side in ("L", "R"):
     keys += [f"swing_peak_{side}", f"steps_per_s_{side}", f"knee_stance_{side}", f"knee_swing_{side}"]

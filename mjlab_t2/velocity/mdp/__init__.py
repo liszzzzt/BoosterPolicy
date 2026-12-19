@@ -13,6 +13,7 @@ from .t2_terms import (
   payload_mass,
   payload_masses,
   solver_at_limit,
+  stand_still_feet,
   standing_stance,
   trunk_height,
 )

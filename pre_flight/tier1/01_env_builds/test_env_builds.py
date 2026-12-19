@@ -119,6 +119,20 @@ def test_run2_settings(env_cfg):
   print(f"  start height {env_cfg.scene.entities['robot'].init_state.pos[2]:.4f} m, schedules x{RUN_SCALE}")
 
 
+def test_run3_settings(env_cfg):
+  """Run 3 (agreed 20 Dec): stand-still penalty and 0-20 ms sensor delay."""
+  from mjlab.tasks.registry import load_rl_cfg
+
+  assert env_cfg.rewards["stand_still"].weight == -1.0
+  actor = env_cfg.observations["actor"].terms
+  for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
+    assert (actor[name].delay_min_lag, actor[name].delay_max_lag) == (0, 1), name
+  for name in ("actions", "command", "arm_ref"):
+    assert actor[name].delay_max_lag == 0, name
+  assert env_cfg.observations["actor"].history_length is None  # no history
+  assert load_rl_cfg("Mjlab-T2-Velocity-Flat").run_name == "run3"
+
+
 def test_push_strength():
   """Pushes are set in the training config (the Tier 1 fixture removes them)."""
   from mjlab_t2.velocity.env_cfgs import t2_flat_env_cfg

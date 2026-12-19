@@ -5,6 +5,7 @@
   payload_masses          critic observation: the two payload masses
   trunk_height            critic observation: trunk height above the floor
   standing_stance         reward: feet side by side when the command is zero
+  stand_still_feet        reward (run 3): foot speed when the command is zero
   joint_pos_limits_t2     reward: mjlab's soft-limit penalty, with T2 overrides
 """
 
@@ -168,6 +169,21 @@ class standing_stance:
     cmd = env.command_manager.get_command(command_name)
     standing = cmd.norm(dim=-1) < command_threshold
     return torch.exp(-err) * standing.float()
+
+
+def stand_still_feet(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  command_threshold: float = 0.05,
+) -> torch.Tensor:
+  """Run 3: sum of the two soles' horizontal speeds (m/s), only when the
+  velocity command is (near) zero; 0 otherwise. With a negative weight it makes
+  standing still cheaper than stepping in place after a stop."""
+  asset: Entity = env.scene["robot"]
+  ids, _ = asset.find_sites([C.SOLE_SITES["left"], C.SOLE_SITES["right"]], preserve_order=True)
+  speed = asset.data.site_lin_vel_w[:, ids, :2].norm(dim=-1).sum(dim=-1)
+  cmd = env.command_manager.get_command(command_name)
+  return speed * (cmd.norm(dim=-1) < command_threshold).float()
 
 
 class joint_pos_limits_t2:

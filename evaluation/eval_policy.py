@@ -40,6 +40,8 @@ MAX_YAW_ERR = 0.15  # rad/s
 STOP_OFFSET = 0.03  # m, front-back offset and spacing error
 STOP_YAW = math.radians(5.0)
 STOP_TIME = 1.5  # s after the stop command
+STEP_MIN_AIR = 0.05  # s; shorter lift-offs are not counted as steps
+STEP_MIN_LIFT = 0.01  # m
 MIN_STOP_PASS = 0.95
 MIN_PUSH_RECOVER = 0.95
 MAX_PAYLOAD_FALLS = 0.02
@@ -257,7 +259,7 @@ def scenario_walking(r: Runner, seconds: float = 20.0):
     sums["lin_s"] += float((lin * s).sum()); sums["yaw_s"] += float((yaw * s).sum()); sums["cnt_s"] += float(s.sum())
     diag = r.env._t2_diagnostics
     for key, val in diag.values.items():
-      if key.startswith(("lim_", "tau_", "pelvis", "torso", "waist", "steps_per")):
+      if key.startswith(("lim_", "tau_", "vel_", "pelvis", "torso", "waist", "steps_per")):
         diag_sum[key] = diag_sum.get(key, 0.0) + val.float().mean()
   frac_fell = float(fell.float().mean())
   report("Walking falls (20 s, pushes on)", f"{frac_fell:.1%} of robots fell; mean time before a fall {float(t_first_fall.mean()):.1f} s",
@@ -277,12 +279,12 @@ def scenario_walking(r: Runner, seconds: float = 20.0):
     means.get("steps_per_s_R", 0), means.get("knee_stance_L", 0), means.get("knee_swing_L", 0)))
   print("  info  upper body: pelvis tilt {:.1f} deg, torso tilt {:.1f} deg, |waist pitch| {:.1f} deg, |waist roll| {:.1f} deg".format(
     means.get("pelvis_tilt_deg", 0), means.get("torso_tilt_deg", 0), means.get("waist_pitch_deg", 0), means.get("waist_roll_deg", 0)))
-  print("  info  per policy joint (time past soft limit / mean torque of limit / time saturated):")
+  print("  info  per policy joint (time past soft limit / mean torque of limit / time saturated / time above 50% of max speed):")
   from mjlab_t2 import t2_constants as C
   from mjlab_t2.velocity.mdp.diagnostics import short_name
   for j in C.POLICY_JOINTS:
     s = short_name(j)
-    print(f"        {s:16s} {means.get('lim_frac_' + s, 0):6.1%}   {means.get('tau_frac_' + s, 0):6.1%}   {means.get('tau_sat_' + s, 0):6.1%}")
+    print(f"        {s:16s} {means.get('lim_frac_' + s, 0):6.1%}   {means.get('tau_frac_' + s, 0):6.1%}   {means.get('tau_sat_' + s, 0):6.1%}   {means.get('vel_over50_' + s, 0):6.1%}")
   print(f"        {'arms (any)':16s} {means.get('lim_frac_arms', 0):6.1%}")
 
 
@@ -309,12 +311,22 @@ def scenario_stopping(r: Runner, n_target: int = 100):
       fell |= r.step()
     dx, dy, dpsi = r.feet()
     pose_ok = (dx.abs() < STOP_OFFSET) & ((dy - w0).abs() < STOP_OFFSET) & (dpsi.abs() < STOP_YAW)
+    # A "step" counts only if the foot was off the floor for >= 0.05 s and
+    # lifted >= 1 cm, so a foot rocking on its edge is not counted.
     prev = r.contacts()
+    air_t = torch.zeros(r.n, 2, device=r.dev)
+    air_h = torch.zeros(r.n, 2, device=r.dev)
     touchdowns = torch.zeros(r.n, device=r.dev)
     for _ in range(int(2.5 / dt)):
       fell |= r.step()
       c = r.contacts()
-      touchdowns += (c & ~prev).sum(-1)
+      h = r.env.scene["foot_height_scan"].data.heights.view(r.n, -1)[:, :2]
+      air_t = torch.where(c, air_t, air_t + dt)
+      air_h = torch.where(c, air_h, torch.maximum(air_h, h))
+      real_step = c & ~prev & (air_t >= STEP_MIN_AIR) & (air_h >= STEP_MIN_LIFT)
+      touchdowns += real_step.sum(-1)
+      air_t = torch.where(c, torch.zeros_like(air_t), air_t)
+      air_h = torch.where(c, torch.zeros_like(air_h), air_h)
       prev = c
     ok = ~fell
     no_steps = touchdowns == 0

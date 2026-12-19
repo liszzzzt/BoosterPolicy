@@ -16,7 +16,7 @@ cached after that.
 | `07_speed` | Not a test: benchmark of what makes the simulation slow |
 | `08_diagnostics` | Run 2 diagnostics registered, finite and sensible while standing |
 
-Expected: **25 passed** in about a minute.
+Expected: **26 passed** in about a minute.
 
 ## Install (Ubuntu, once)
 

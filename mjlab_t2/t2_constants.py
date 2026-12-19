@@ -155,3 +155,21 @@ PALM_SITES = {"left": "left_palm", "right": "right_palm"}  # existing Studio sit
 ANGMOM_SENSOR = "root_angmom"
 
 FINGER_KEYWORDS = ("thumb", "index", "middle", "ring", "pinky")
+
+
+# Official maximum joint speeds (rad/s), from Booster's T2 URDF
+# (booster_assets/robots/T2/T2_31dof_Revo2Hand, <limit velocity=...>). Whether
+# this is the motor's no-load speed or a rated maximum is not stated. Used only
+# by the run 3 diagnostics (how often a joint goes above 50% of it); the
+# simulation does not limit torque by speed.
+MAX_JOINT_SPEED = _per_side({
+    "waist_pitch_joint": 11.88569221,
+    "waist_roll_joint": 9.50855376,
+    "waist_yaw_joint": 20.94395102,
+    "left_hip_pitch_joint": 20.94395102,
+    "left_hip_roll_joint": 20.94395102,
+    "left_hip_yaw_joint": 20.94395102,
+    "left_knee_pitch_joint": 20.94395102,
+    "left_ankle_pitch_joint": 16.63996909,
+    "left_ankle_roll_joint": 23.77138441,
+})
