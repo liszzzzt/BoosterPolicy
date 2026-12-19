@@ -20,9 +20,29 @@ from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab_t2 import t2_constants as C
 from mjlab_t2.t2_model import build_t2_spec
 
-# Trunk height when both soles touch the floor at the default pose
-# (measured in Tier 0: soles at 0.0016 m with the trunk at 0.979 m).
-STANDING_TRUNK_HEIGHT = 0.979
+# Clearance between the soles and the floor at the start of an episode (m).
+SOLE_CLEARANCE = 0.0016
+
+
+def standing_trunk_height() -> float:
+  """Trunk height that puts the lower sole SOLE_CLEARANCE above the floor at
+  DEFAULT_JOINT_POS (computed from the model, so it follows pose changes)."""
+  import mujoco
+
+  from mjlab_t2.t2_model import build_t2_model
+
+  m = build_t2_model()
+  d = mujoco.MjData(m)
+  d.qpos[:3] = 0.0  # trunk at the origin, so sole heights are relative to it
+  d.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
+  for name, q in C.DEFAULT_JOINT_POS.items():
+    d.qpos[m.jnt_qposadr[m.joint(name).id]] = q
+  mujoco.mj_kinematics(m, d)
+  lowest = min(d.site(C.SOLE_SITES[s]).xpos[2] for s in ("left", "right"))
+  return float(SOLE_CLEARANCE - lowest)
+
+
+STANDING_TRUNK_HEIGHT = standing_trunk_height()
 
 # Command delay, in 5 ms physics steps (spec: 0-10 ms).
 DELAY_MIN_STEPS = 0

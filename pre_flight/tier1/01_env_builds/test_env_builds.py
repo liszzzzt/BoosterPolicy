@@ -50,8 +50,9 @@ def test_actions(env):
   for n, s in zip(names, scale):
     assert s == pytest.approx(T2_ACTION_SCALE[n], rel=1e-6)
     print(f"  {n:26s} scale {s:.3f} rad")
-  # Offset is the default pose (all zero for waist and legs).
-  assert torch.allclose(legs.offset, torch.zeros_like(legs.offset))
+  # Offset is the default pose (run 2: bent knees, hip/ankle pitch -0.15).
+  want = torch.tensor([C.DEFAULT_JOINT_POS[n] for n in C.POLICY_JOINTS], device=legs.offset.device)
+  assert torch.allclose(legs.offset[0], want, atol=1e-6)
 
 
 def test_actuator_gains_and_limits(env):
@@ -92,3 +93,35 @@ def test_randomization_applied(env):
   print(f"  foot friction per robot: {mu.min():.2f} .. {mu.max():.2f}")
   kd = -model.actuator_biasprm[:, :, 2]
   assert kd.std(dim=0).max() > 0, "kd should differ between robots"
+
+
+def test_run2_settings(env_cfg):
+  """The run 2 changes agreed on 19 Dec are what the task uses."""
+  from mjlab.tasks.registry import load_rl_cfg
+
+  from mjlab_t2.velocity.env_cfgs import RUN_SCALE
+
+  r = env_cfg.rewards
+  assert r["air_time"].weight == 1.0 and r["air_time"].params["command_threshold"] == 0.1
+  assert r["foot_swing_height"].weight == -1.0
+  assert r["upright"].params["asset_cfg"].body_names == (f"^{C.PELVIS_BODY}$",)
+  walk = r["pose"].params["std_walking"]
+  assert (walk["waist_yaw.*"], walk["waist_roll.*"], walk["waist_pitch.*"]) == (0.3, 0.15, 0.25)
+  assert r["pose"].params["std_standing"]["waist_.*"] == 0.15
+  assert "waist_std" not in env_cfg.curriculum
+  rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
+  assert rl.max_iterations == 3000 and RUN_SCALE == pytest.approx(0.3)
+  assert env_cfg.commands["arm_ref"].alpha_schedule[-1] == (2400.0, 0.6)
+  stages = env_cfg.curriculum["command_vel"].params["velocity_stages"]
+  assert stages[1]["step"] == 600 * 24
+  q = env_cfg.scene.entities["robot"].init_state.joint_pos
+  assert q["^left_knee_pitch_joint$"] == 0.3 and q["^left_hip_pitch_joint$"] == -0.15
+  print(f"  start height {env_cfg.scene.entities['robot'].init_state.pos[2]:.4f} m, schedules x{RUN_SCALE}")
+
+
+def test_push_strength():
+  """Pushes are set in the training config (the Tier 1 fixture removes them)."""
+  from mjlab_t2.velocity.env_cfgs import t2_flat_env_cfg
+
+  v = t2_flat_env_cfg().events["push_robot"].params["velocity_range"]
+  assert v == {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "roll": (-0.4, 0.4), "pitch": (-0.4, 0.4), "yaw": (-0.5, 0.5)}

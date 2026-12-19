@@ -47,7 +47,7 @@ def test_legs_hold_default(hoist):
   hoist.step(int(2.0 / env.step_dt))
   robot = env.scene["robot"]
   legs = env.action_manager.get_term("joint_pos").target_ids
-  err = robot.data.joint_pos[:, legs].abs()
+  err = (robot.data.joint_pos[:, legs] - robot.data.default_joint_pos[:, legs]).abs()
   print(f"  hoisted leg/waist error: max {math.degrees(err.max()):.2f} deg")
   assert err.max() < math.radians(3.0)
   drift = (robot.data.root_link_pos_w - hoist.p0).norm(dim=-1).max()

@@ -6,6 +6,7 @@ from .arm_reference import (
   ArmReferenceCommandCfg,
   piecewise_linear,
 )
+from .diagnostics import diagnostic_metric_cfgs
 from .t2_terms import (
   joint_pos_limits_t2,
   kd_absolute,
@@ -14,5 +15,4 @@ from .t2_terms import (
   solver_at_limit,
   standing_stance,
   trunk_height,
-  waist_std_with_arms,
 )

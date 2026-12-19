@@ -1,8 +1,8 @@
-"""PPO settings for the T2 velocity task: mjlab's G1 defaults, 10,000 iterations."""
+"""PPO settings for the T2 velocity task: mjlab's G1 defaults; run length from env_cfgs."""
 
 from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
-from .env_cfgs import STEPS_PER_ITERATION
+from .env_cfgs import RUN_ITERATIONS, RUN_NAME, STEPS_PER_ITERATION
 
 
 def t2_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
@@ -30,7 +30,8 @@ def t2_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       max_grad_norm=1.0,
     ),
     experiment_name="t2_velocity",
+    run_name=RUN_NAME,  # log folder: logs/rsl_rl/t2_velocity/<date>_run2
     save_interval=100,
     num_steps_per_env=STEPS_PER_ITERATION,
-    max_iterations=10_000,
+    max_iterations=RUN_ITERATIONS,
   )

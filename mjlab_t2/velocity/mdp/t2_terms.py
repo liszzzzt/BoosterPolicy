@@ -6,7 +6,6 @@
   trunk_height            critic observation: trunk height above the floor
   standing_stance         reward: feet side by side when the command is zero
   joint_pos_limits_t2     reward: mjlab's soft-limit penalty, with T2 overrides
-  waist_std_with_arms     curriculum: double waist posture stds once arms move
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from mjlab.managers.event_manager import requires_model_fields
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.lab_api.math import quat_apply_inverse, yaw_quat
-from mjlab.utils.lab_api.string import resolve_matching_names_values
 
 from mjlab_t2 import t2_constants as C
 
@@ -49,6 +47,7 @@ def payload_mass(
   steps_per_iteration: int = 24,
   load_prob: float = 0.5,
   com_radius: float = 0.05,
+  fixed_mass: float | None = None,
   asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> None:
   """Set each payload body to a random point mass (or 0) at a random offset.
@@ -56,6 +55,7 @@ def payload_mass(
   Spec: from iteration 5,000 up to 1 kg, from 7,500 up to 2 kg; each hand
   loaded with probability 0.5; centre of mass within 5 cm of the palm.
   The payload bodies have zero inertia, so this is an exact point mass.
+  fixed_mass (evaluation only): every loaded hand gets exactly this mass.
   """
   env_ids = _all_envs(env, env_ids)
   asset: Entity = env.scene[asset_cfg.name]
@@ -66,7 +66,10 @@ def payload_mass(
   iteration = env.common_step_counter / steps_per_iteration
   max_mass = piecewise_linear(max_mass_schedule, iteration)
   loaded = torch.rand(k, nb, device=env.device) < load_prob
-  mass = torch.rand(k, nb, device=env.device) * max_mass * loaded
+  if fixed_mass is not None:
+    mass = torch.full((k, nb), float(fixed_mass), device=env.device) * loaded
+  else:
+    mass = torch.rand(k, nb, device=env.device) * max_mass * loaded
 
   # Uniform point inside a ball of radius com_radius.
   direction = torch.nn.functional.normalize(torch.randn(k, nb, 3, device=env.device), dim=-1)
@@ -169,7 +172,13 @@ class standing_stance:
 
 class joint_pos_limits_t2:
   """mjlab's joint_pos_limits (penalise actual angles beyond the soft limits),
-  with SOFT_LIMIT_OVERRIDES replacing the 0.9 x range limits where given."""
+  with SOFT_LIMIT_OVERRIDES replacing the 0.9 x range limits where given.
+
+  Only the 15 joints the policy drives are counted. Run 1 summed all 31, so arm
+  joints the policy cannot control (e.g. shoulder roll sagging just past its
+  soft limit at the default arm pose) added penalty it could do nothing about.
+  Arm limits are still logged as the diagnostic lim_frac_arms.
+  """
 
   def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
     asset: Entity = env.scene["robot"]
@@ -178,44 +187,14 @@ class joint_pos_limits_t2:
     for name, (lo, hi) in C.SOFT_LIMIT_OVERRIDES.items():
       j = names.index(name)
       lim[j, 0], lim[j, 1] = lo, hi
-    self.lim = lim
+    self.ids = torch.tensor([names.index(j) for j in C.POLICY_JOINTS], device=env.device)
+    self.lim = lim[self.ids]
 
   def __call__(self, env: ManagerBasedRlEnv) -> torch.Tensor:
-    q = env.scene["robot"].data.joint_pos
+    q = env.scene["robot"].data.joint_pos[:, self.ids]
     below = (self.lim[:, 0] - q).clamp(min=0.0)
     above = (q - self.lim[:, 1]).clamp(min=0.0)
     return (below + above).sum(dim=-1)
-
-
-# -- curriculum -------------------------------------------------------------------
-
-
-def waist_std_with_arms(
-  env: ManagerBasedRlEnv,
-  env_ids: torch.Tensor,
-  reward_name: str,
-  command_name: str,
-  factor: float = 2.0,
-) -> dict[str, torch.Tensor]:
-  """Once the arm reference alpha is above 0, multiply the waist posture stds
-  (walking and running) by `factor`. One-way switch."""
-  del env_ids
-  term = env.reward_manager.get_term_cfg(reward_name).func
-  arm = env.command_manager.get_term(command_name)
-  if not hasattr(term, "_t2_waist_doubled"):
-    term._t2_waist_doubled = False
-  if arm.alpha > 0.0 and not term._t2_waist_doubled:
-    asset: Entity = env.scene["robot"]
-    cfg = env.reward_manager.get_term_cfg(reward_name)
-    _, joint_names = asset.find_joints(
-      cfg.params["asset_cfg"].joint_names, preserve_order=cfg.params["asset_cfg"].preserve_order
-    )
-    idx, _, _ = resolve_matching_names_values({"waist_.*": 1.0}, joint_names)
-    term.std_walking[idx] *= factor
-    term.std_running[idx] *= factor
-    term._t2_waist_doubled = True
-  return {"waist_std_doubled": torch.tensor(float(term._t2_waist_doubled))}
-
 
 
 # -- metrics ----------------------------------------------------------------------

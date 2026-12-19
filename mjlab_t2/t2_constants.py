@@ -22,7 +22,8 @@ STUDIO_SOURCE_SHA256 = "2e787e572f99720cb571e0dad0a7bbe9c75fd510dab163937052c64a
 # Total mass of the Studio model (all bodies, hands included).
 EXPECTED_TOTAL_MASS_KG = 42.358
 
-ROOT_BODY = "trunk"
+ROOT_BODY = "trunk"  # upper torso: arms, head and IMU attach here; legs hang below via the waist
+PELVIS_BODY = "waist_yaw_link"  # lowest waist link; both hips attach to it
 IMU_SITE = "imu"
 
 # ---------------------------------------------------------------------------
@@ -51,14 +52,19 @@ JOINT_NAMES = (
 POLICY_JOINTS = WAIST_JOINTS + LEFT_LEG_JOINTS + RIGHT_LEG_JOINTS  # 15, actor output
 ARM_JOINTS = LEFT_ARM_JOINTS + RIGHT_ARM_JOINTS  # 14, follow the arm reference
 
-# Default pose (official, Booster T2 walking config): straight legs, arms down.
+# Default pose. Head and arms: Booster's T2 walking config (arms down).
+# Legs (run 2, agreed 19 Dec): slight knee bend, hip and ankle pitch -0.15 to
+# keep the feet flat (checked on the model: foot pitch 0.3 deg, trunk height
+# unchanged). Run 1 used Booster's straight legs (all 0, knee on its hard stop)
+# and learned a straight-legged shuffle.
+# Leg order: hip pitch, hip roll, hip yaw, knee, ankle pitch, ankle roll.
 DEFAULT_JOINT_POS = dict(zip(JOINT_NAMES, [
     0.0, 0.0,
     0.2, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0,
     0.2, 1.3, 0.0, 0.5, 0.0, 0.0, 0.0,
     0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    -0.15, 0.0, 0.0, 0.3, -0.15, 0.0,
+    -0.15, 0.0, 0.0, 0.3, -0.15, 0.0,
 ]))
 
 # ---------------------------------------------------------------------------

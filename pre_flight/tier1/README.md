@@ -14,8 +14,9 @@ cached after that.
 | `05_payload` | Payload schedule (0 / ≤1 kg / ≤2 kg by iteration), 50% of hands loaded, CoM within 5 cm, critic sees the masses |
 | `06_viewer` | Not a test: how to watch the task in the viewer |
 | `07_speed` | Not a test: benchmark of what makes the simulation slow |
+| `08_diagnostics` | Run 2 diagnostics registered, finite and sensible while standing |
 
-Expected: **21 passed** in about a minute.
+Expected: **25 passed** in about a minute.
 
 ## Install (Ubuntu, once)
 

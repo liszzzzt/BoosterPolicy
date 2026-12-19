@@ -99,10 +99,17 @@ def test_default_pose_within_limits(t2_model, constants):
 
 
 def test_feet_touch_ground_at_default_pose(t2_model, constants):
-    """With the trunk at Studio's start height, both soles should be at floor level."""
+    """With the trunk at Studio's start height and the joints at DEFAULT_JOINT_POS
+    (bent knees since run 2), both soles should be flat at floor level."""
     data = mujoco.MjData(t2_model)
+    for name, value in constants.DEFAULT_JOINT_POS.items():
+        data.qpos[t2_model.jnt_qposadr[t2_model.joint(name).id]] = value
     mujoco.mj_forward(t2_model, data)
     for side in ("left", "right"):
         z = data.site_xpos[t2_model.site(constants.SOLE_SITES[side]).id][2]
         print(f"\n  {side} sole height at default pose: {z * 1000:.1f} mm")
         assert abs(z) < 0.005
+        rot = data.xmat[t2_model.body(constants.FOOT_BODIES[side]).id].reshape(3, 3)
+        tilt = np.degrees(np.arccos(np.clip(rot[2, 2], -1.0, 1.0)))
+        print(f"  {side} foot tilt at default pose: {tilt:.2f} deg")
+        assert tilt < 1.0, "foot should be flat on the floor"

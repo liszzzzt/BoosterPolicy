@@ -15,7 +15,6 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
 from mjlab.envs.mdp import dr
 from mjlab.envs.mdp.actions import JointPositionActionCfg
-from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.metrics_manager import MetricsTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
@@ -35,6 +34,18 @@ from . import mdp as t2_mdp
 from .sim_cfg import T2SimulationCfg
 
 STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
+
+# Run length and curriculum timing. Every schedule below is written for a
+# 10,000-iteration run (run 1) and multiplied by RUN_SCALE, so changing the run
+# length is one number. Run 2: 3,000 iterations -> 0.3 (agreed 19 Dec).
+RUN_ITERATIONS = 3000
+RUN_SCALE = RUN_ITERATIONS / 10_000
+RUN_NAME = "run2"
+
+
+def sched(iteration: float) -> float:
+  """A run-1 iteration number, scaled to this run's length."""
+  return iteration * RUN_SCALE
 
 
 def it(iteration: float) -> int:
@@ -62,7 +73,9 @@ def default_sole_spacing() -> float:
 
 
 # Posture stds for the 15 policy joints (spec "Rewards" table).
-POSTURE_STD_STANDING = {".*": 0.05}
+# Waist stds widened in run 2 so the torso can lean against arm motion
+# (run 1: 0.05 standing, walking yaw/roll/pitch 0.2/0.08/0.1, doubled later).
+POSTURE_STD_STANDING = {r".*hip.*|.*knee.*|.*ankle.*": 0.05, r"waist_.*": 0.15}
 POSTURE_STD_WALKING = {
   r".*hip_pitch.*": 0.3,
   r".*hip_roll.*": 0.15,
@@ -70,9 +83,9 @@ POSTURE_STD_WALKING = {
   r".*knee.*": 0.35,
   r".*ankle_pitch.*": 0.25,
   r".*ankle_roll.*": 0.1,
-  r"waist_yaw.*": 0.2,
-  r"waist_roll.*": 0.08,
-  r"waist_pitch.*": 0.1,
+  r"waist_yaw.*": 0.3,
+  r"waist_roll.*": 0.15,
+  r"waist_pitch.*": 0.25,
 }
 
 
@@ -158,7 +171,11 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   twist.ranges.ang_vel_z = (-0.5, 0.5)
   twist.ranges.heading = None
   twist.viz.z_offset = 1.3
-  cfg.commands["arm_ref"] = t2_mdp.ArmReferenceCommandCfg(steps_per_iteration=STEPS_PER_ITERATION)
+  cfg.commands["arm_ref"] = t2_mdp.ArmReferenceCommandCfg(
+    steps_per_iteration=STEPS_PER_ITERATION,
+    # Run 1 timing: still until 2,000, 0.3 by 4,000, 0.6 by 8,000; scaled.
+    alpha_schedule=((0.0, 0.0), (sched(2000), 0.0), (sched(4000), 0.3), (sched(8000), 0.6)),
+  )
 
   # ---------------------------------------------------------------- observations
   actor = cfg.observations["actor"].terms
@@ -205,12 +222,13 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     "yaw": (-math.pi, math.pi),
   }
   ev["push_robot"].interval_range_s = (4.0, 8.0)
+  # Run 2: slightly stronger than run 1 (+-0.4 m/s, 0.3 rad/s, 0.4 rad/s).
   ev["push_robot"].params["velocity_range"] = {
-    "x": (-0.4, 0.4),
-    "y": (-0.4, 0.4),
-    "roll": (-0.3, 0.3),
-    "pitch": (-0.3, 0.3),
-    "yaw": (-0.4, 0.4),
+    "x": (-0.5, 0.5),
+    "y": (-0.5, 0.5),
+    "roll": (-0.4, 0.4),
+    "pitch": (-0.4, 0.4),
+    "yaw": (-0.5, 0.5),
   }
   ev["foot_friction"].params["asset_cfg"].geom_names = _exact(C.FOOT_GEOMS.values())
   ev["foot_friction"].params["ranges"] = (0.3, 1.6)
@@ -256,7 +274,10 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     },
   )
   payload_params = {
-    "max_mass_schedule": ((0.0, 0.0), (5000.0, 0.0), (5000.0, 1.0), (7500.0, 1.0), (7500.0, 2.0)),
+    # Run 1 timing: up to 1 kg from 5,000, up to 2 kg from 7,500; scaled.
+    "max_mass_schedule": (
+      (0.0, 0.0), (sched(5000), 0.0), (sched(5000), 1.0), (sched(7500), 1.0), (sched(7500), 2.0)
+    ),
     "steps_per_iteration": STEPS_PER_ITERATION,
   }
   ev["payload_reset"] = EventTermCfg(mode="reset", func=t2_mdp.payload_mass, params=payload_params)
@@ -271,11 +292,16 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   rw["pose"].params["std_standing"] = POSTURE_STD_STANDING
   rw["pose"].params["std_walking"] = POSTURE_STD_WALKING
   rw["pose"].params["std_running"] = dict(POSTURE_STD_WALKING)  # 1.5 m/s never reached
-  rw["upright"].params["asset_cfg"].body_names = (f"^{C.ROOT_BODY}$",)
+  # Run 2: upright on the pelvis (lowest waist link, where the legs attach), so
+  # the upper torso may lean at the waist. Run 1 used the torso ("trunk").
+  rw["upright"].params["asset_cfg"].body_names = (f"^{C.PELVIS_BODY}$",)
   rw["body_ang_vel"].params["asset_cfg"].body_names = (f"^{C.ROOT_BODY}$",)
   rw["body_ang_vel"].weight = -0.05
   rw["angular_momentum"].weight = -0.02
-  rw["air_time"].weight = 0.0
+  # Run 2: reward for lifting feet (run 1: off, and the robots shuffled).
+  rw["air_time"].weight = 1.0
+  rw["air_time"].params["command_threshold"] = 0.1
+  rw["foot_swing_height"].weight = -1.0  # run 1: -0.25 (steps peaked at 6 mm)
   for name in ("foot_clearance", "foot_slip"):
     rw[name].params["asset_cfg"].site_names = _exact(C.SOLE_SITES.values())
   rw["dof_pos_limits"] = RewardTermCfg(func=t2_mdp.joint_pos_limits_t2, weight=-1.0)
@@ -302,14 +328,12 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.curriculum.pop("terrain_levels", None)
   cfg.curriculum["command_vel"].params["velocity_stages"] = [
     {"step": 0, "lin_vel_x": (-0.4, 0.6), "lin_vel_y": (-0.3, 0.3), "ang_vel_z": (-0.5, 0.5)},
-    {"step": it(2000), "lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)},
+    {"step": it(sched(2000)), "lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)},
   ]
-  cfg.curriculum["waist_std"] = CurriculumTermCfg(
-    func=t2_mdp.waist_std_with_arms, params={"reward_name": "pose", "command_name": "arm_ref"}
-  )
 
   # ---------------------------------------------------------------- metrics
   cfg.metrics["solver_at_limit"] = MetricsTermCfg(func=t2_mdp.solver_at_limit, per_substep=True)
+  cfg.metrics.update(t2_mdp.diagnostic_metric_cfgs())  # run 2 diagnostics (logging only)
 
   # ---------------------------------------------------------------- play
   if play:
