@@ -1,9 +1,9 @@
 """Run one test step, in sim or on the robot. Same program, same keys.
 
-  python sim2real_t2/deploy/run_step.py 02 --policy run3 --target sim --viewer
-  python sim2real_t2/deploy/run_step.py 02 --policy run3 --target real
+  python sim2real_t2/deploy/run_step.py 01 --policy run3 --target sim --viewer
+  python sim2real_t2/deploy/run_step.py 01 --policy run3 --target real
 
-Step: a file in sim2real_t2/steps/, by number or name ("02", "02_stand_still").
+Step: a file in sim2real_t2/steps/, by number or name ("01", "01_takeover_stand").
 Policy: run3 | run4 (sim2real_t2/policies/<name>.onnx) or --onnx <file>. The
 policy name also picks the arm set (run 3 reduced, run 4 full size).
 

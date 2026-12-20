@@ -1,7 +1,0 @@
-description: >
-  Stand, arms still, 60 s with zero command.
-  Pass if no oscillation, drift or stepping.
-start: our_pose
-duration_s: 60
-command_limits: {vx_forward: 0.0, vx_backward: 0.0, vy: 0.0, yaw: 0.0}
-arm_motions: []

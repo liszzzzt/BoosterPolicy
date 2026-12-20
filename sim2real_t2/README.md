@@ -35,18 +35,17 @@ python sim2real_t2/deploy/run_step.py <step> --policy run3|run4 --target sim --v
 
 | Step | File | Policy |
 |---|---|---|
-| 1. Takeover via our pose | `01` | run 3 |
-| 2. Stand, arms still | `02` | run 3 |
-| 3. Direct takeover | `03` | run 3 |
-| 4. Stand, arm motions (run 3 reduced set) | `04` | run 3 |
-| 5. Slow walking | `05` | run 3 |
-| 6. Faster walking | `06` | run 3 |
-| 7. Direct takeover | `03` | run 4 |
-| 8. Stand, arms still | `02` | run 4 |
-| 9. Stand, arm motions (full size) | `04` | run 4 |
-| 10. Slow walking | `05` | run 4 |
+| 1. Takeover via our pose, then stand | `01` | run 3 |
+| 2. Direct takeover | `02` | run 3 |
+| 3. Stand, arm motions (run 3 reduced set) | `03` | run 3 |
+| 4. Slow walking | `04` | run 3 |
+| 5. Faster walking | `05` | run 3 |
+| 6. Takeover via our pose, then stand | `01` | run 4 |
+| 7. Direct takeover | `02` | run 4 |
+| 8. Stand, arm motions (full size) | `03` | run 4 |
+| 9. Slow walking | `04` | run 4 |
 
-Example: `python sim2real_t2/deploy/run_step.py 04 --policy run4 --target sim --viewer` is step 9.
+Example: `python sim2real_t2/deploy/run_step.py 03 --policy run4 --target sim --viewer` is step 8.
 
 **Keys** (keep the terminal focused, not the viewer window):
 
