@@ -39,10 +39,17 @@ STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
 # 10,000-iteration run (run 1) and multiplied by RUN_SCALE, so changing the run
 # length is one number. Run 2 and 3: 3,000 iterations -> 0.3 (agreed 19 Dec).
 RUN_SCALE = 3000 / 10_000
-# Run 4 (20 Dec) fine-tunes run 3's final checkpoint for 1,500 iterations; its
-# own schedules (section "run 4" at the end) count from the start of run 4.
-RUN_ITERATIONS = 1500
-RUN_NAME = "run4"
+# Run 4b (21 Dec) fine-tunes run 3's final checkpoint for 2,000 iterations.
+# Resuming restores the environment's step counter (mjlab runner), so the
+# schedules read run 3's iteration count: run 4b's schedules (section "run 4"
+# at the end) start at RESUME_ITERATION. Run 4 missed this and got every new
+# arm setting at full strength on its first iteration.
+RUN_ITERATIONS = 2000
+RUN_NAME = "run4b"
+RESUME_ITERATION = 3000  # run 3's length
+# Resume with a fresh optimizer (learning rate back to 1e-3), see runner.py.
+# Run 4 loaded run 3's optimizer, stayed at the 1e-5 floor and never learned.
+FRESH_OPTIMIZER_ON_RESUME = True
 
 
 def sched(iteration: float) -> float:
@@ -347,8 +354,9 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.metrics.update(t2_mdp.diagnostic_metric_cfgs())  # run 2 diagnostics (logging only)
 
   # ---------------------------------------------------------------- run 4
-  # Fine-tunes run 3's final checkpoint. Run 3's curriculum is finished, so its
-  # end values hold from the first iteration; only the new parts ramp up.
+  # Run 4b fine-tunes run 3's final checkpoint. Run 3's curriculum is finished,
+  # so its end values hold from the first iteration; only the new arm settings
+  # ramp up, over the first 500 iterations after RESUME_ITERATION.
   # 1. Half of the episodes start from Booster's official standing pose, the
   #    rest from the default pose with +-0.1 rad on the 15 policy joints.
   ev["reset_robot_joints"] = EventTermCfg(
@@ -367,9 +375,10 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   arm_cfg = cfg.commands["arm_ref"]
   assert isinstance(arm_cfg, t2_mdp.ArmReferenceCommandCfg)
   arm_cfg.max_delta = 3.0
-  arm_cfg.alpha_schedule = ((0.0, 0.6), (500.0, 0.8))
+  r0 = float(RESUME_ITERATION)
+  arm_cfg.alpha_schedule = ((r0, 0.6), (r0 + 500.0, 0.8))
   arm_cfg.pose_library = tuple(C.KITCHEN_ARM_POSES.values())
-  arm_cfg.pose_prob_schedule = ((0.0, 0.0), (500.0, 0.35))
+  arm_cfg.pose_prob_schedule = ((r0, 0.0), (r0 + 500.0, 0.35))
   # 3. In 30% of the robots with both arms active, the right arm mirrors the
   #    left (two-handed motions, as in the hardware test's "both arms" part).
   arm_cfg.prob_mirrored = 0.3

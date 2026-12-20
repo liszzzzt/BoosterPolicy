@@ -19,7 +19,9 @@ def t2_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       value_loss_coef=1.0,
       use_clipped_value_loss=True,
       clip_param=0.2,
-      entropy_coef=0.01,
+      # Run 4b: 0.005 (was 0.01), so the action noise does not grow while
+      # fine-tuning (in run 4 it rose from 0.25 to 0.48).
+      entropy_coef=0.005,
       num_learning_epochs=5,
       num_mini_batches=4,
       learning_rate=1.0e-3,

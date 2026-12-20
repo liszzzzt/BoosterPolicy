@@ -129,8 +129,9 @@ def test_run3_settings(env_cfg):
 
 
 def test_run4_settings():
-  """Run 4 (agreed 20 Dec): fine-tune of run 3 with official-pose starts and the
-  full arm workspace with kitchen poses. Read from the training config (the
+  """Run 4b (agreed 21 Dec): fine-tune of run 3 with official-pose starts and the
+  full arm workspace with kitchen poses; schedules start at run 3's end, fresh
+  optimizer on resume, entropy 0.005. Read from the training config (the
   Tier 1 fixture turns these off)."""
   from mjlab.tasks.registry import load_rl_cfg
 
@@ -138,13 +139,17 @@ def test_run4_settings():
 
   cfg = t2_flat_env_cfg()
   rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
-  assert rl.run_name == "run4" and rl.max_iterations == 1500
+  from mjlab_t2.velocity import env_cfgs
+
+  assert rl.run_name == "run4b" and rl.max_iterations == 2000
+  assert rl.algorithm.entropy_coef == 0.005 and env_cfgs.FRESH_OPTIMIZER_ON_RESUME
+  assert env_cfgs.RESUME_ITERATION == 3000
   reset = cfg.events["reset_robot_joints"].params
   assert reset["prob_official"] == 0.5 and reset["offset_range"] == (-0.1, 0.1)
   assert reset["official_pose"]["left_knee_pitch_joint"] == 0.23
   arm = cfg.commands["arm_ref"]
-  assert arm.alpha_schedule == ((0.0, 0.6), (500.0, 0.8)) and arm.max_delta == 3.0
-  assert len(arm.pose_library) == 6 and arm.pose_prob_schedule[-1] == (500.0, 0.35)
+  assert arm.alpha_schedule == ((3000.0, 0.6), (3500.0, 0.8)) and arm.max_delta == 3.0
+  assert len(arm.pose_library) == 6 and arm.pose_prob_schedule == ((3000.0, 0.0), (3500.0, 0.35))
   assert arm.prob_mirrored == 0.3
   assert cfg.events["payload_reset"].params["max_mass_schedule"] == ((0.0, 2.0),)
   assert cfg.events["payload_change"].params["max_mass_schedule"] == ((0.0, 2.0),)
