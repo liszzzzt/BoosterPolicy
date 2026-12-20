@@ -24,3 +24,7 @@ runs/
 
 # MuJoCo writes this on warnings
 MUJOCO_LOG.TXT
+
+# sim-to-sim: cloned Booster repos and generated models
+sim2sim_booster/external/
+sim2sim_booster/models/
