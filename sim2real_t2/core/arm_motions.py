@@ -4,17 +4,15 @@ Each motion is a list of left-arm waypoints (absolute joint targets in
 LEFT_ARM_JOINTS order); the right arm mirrors it. A motion runs:
   default -> waypoint 1 -> ... -> waypoint N -> default
 with a MOVE_S minimum-jerk move into each pose, HOLD_S at each waypoint and
-REST_S at default after the return. Each motion plays 3 times with the left
+REST_S at default after the return. Each motion plays once with the left
 arm, then the right arm, then both.
 
 The script is a pure function of time since it started, so the +0.1 s and
 +0.3 s previews the policy reads are exact.
 
-Two sets:
-  run4  full size, the kitchen poses run 4 was trained on (t2_constants
-        KITCHEN_ARM_POSES; checked on the model: no arm-body contact).
-  run3  reduced to what run 3 was trained on (shoulder pitch -0.70 .. +1.10,
-        sideways lift about 50 deg, elbow yaw -1.13 .. 0).
+One set for both policies (agreed 21 Dec, after run 3 handled the motions
+well in sim): full size, the kitchen poses run 4 was trained on (t2_constants
+KITCHEN_ARM_POSES; checked on the model: no arm-body contact).
 """
 
 from __future__ import annotations
@@ -24,26 +22,17 @@ import numpy as np
 from . import robot_config as R
 
 MOVE_S, HOLD_S, REST_S = 2.5, 3.0, 3.0
-REPEATS = 3
+REPEATS = 1
 PREVIEW_S = (0.1, 0.3)
 MIRROR = np.array([1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0])  # left -> right arm
 
 # Left arm: shoulder pitch, shoulder roll, elbow pitch, elbow yaw (bend), wrist pitch, yaw, roll.
 MOTIONS = {
-  "run4": {
-    1: ("forward pick-up", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0)]),
-    2: ("lift away from the body", [(0.2, -0.2, 0.0, -0.5, 0.0, 0.0, 0.0)]),
-    3: ("backward 45 deg", [(1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0)]),
-    4: ("high reach", [(-2.5, -1.3, 0.0, -0.3, 0.0, 0.0, 0.0)]),
-    5: ("carry across", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0), (-1.2, -0.5, 0.0, -1.0, 0.0, 0.0, 0.0)]),
-  },
-  "run3": {
-    1: ("forward pick-up", [(-0.7, -1.3, 0.0, -1.0, 0.0, 0.0, 0.0)]),
-    2: ("lift away from the body", [(0.2, -0.5, 0.0, -0.5, 0.0, 0.0, 0.0)]),
-    3: ("backward 45 deg", [(1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0)]),
-    4: ("high reach", [(-0.7, -1.0, 0.0, -0.15, 0.0, 0.0, 0.0)]),  # elbow nearly straight (soft limit -0.105)
-    5: ("carry across", [(-0.7, -1.3, 0.0, -1.0, 0.0, 0.0, 0.0), (-0.7, -0.8, 0.0, -1.0, 0.0, 0.0, 0.0)]),
-  },
+  1: ("forward pick-up", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0)]),
+  2: ("lift away from the body", [(0.2, -0.2, 0.0, -0.5, 0.0, 0.0, 0.0)]),
+  3: ("backward 45 deg", [(1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0)]),
+  4: ("high reach", [(-2.5, -1.3, 0.0, -0.3, 0.0, 0.0, 0.0)]),
+  5: ("carry across", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0), (-1.2, -0.5, 0.0, -1.0, 0.0, 0.0, 0.0)]),
 }
 
 DEFAULT_LEFT = R.DEFAULT_POS[R.ARM_IDS][:7]
@@ -58,13 +47,13 @@ def _min_jerk(s: float) -> float:
 class ArmScript:
   """Arm targets (14, Booster order) as a function of time since start()."""
 
-  def __init__(self, motion_set: str, motion_ids: list[int]):
+  def __init__(self, motion_ids: list[int]):
     self.segments: list[tuple[float, np.ndarray, np.ndarray, str]] = []  # (duration, from, to, label)
     for mid in motion_ids:
-      name, waypoints = MOTIONS[motion_set][mid]
+      name, waypoints = MOTIONS[mid]
       for side in ("left", "right", "both"):
         for rep in range(REPEATS):
-          label = f"motion {mid} {name}, {side} {rep + 1}/{REPEATS}"
+          label = f"motion {mid} {name}, {side}"
           poses = [DEFAULT_ARMS] + [self._both(np.array(w), side) for w in waypoints] + [DEFAULT_ARMS]
           for a, b in zip(poses[:-1], poses[1:]):
             self.segments.append((MOVE_S, a, b, label))
