@@ -1,0 +1,8 @@
+description: >
+  Direct takeover. From Booster's standing mode, the policy starts straight
+  from the official pose; hold 30 s with zero command.
+  Pass if it settles into our pose within about 1 s, at most one or two settling steps.
+start: direct
+duration_s: 30
+command_limits: {vx_forward: 0.0, vx_backward: 0.0, vy: 0.0, yaw: 0.0}
+arm_motions: []

@@ -1,0 +1,93 @@
+# sim2real_t2: T2 walking policy, test steps in sim and on the robot
+
+One program runs every test step. Only `--target` changes between sim (MuJoCo
+on the laptop) and real (the physical T2, from the Thor). Keys, steps, logs
+and log reader are the same.
+
+```
+core/       robot-side code, no ROS / MuJoCo / mjlab: policy (ONNX), arm script, config, logger
+deploy/     run_step.py, the sim target (backend_sim.py) and the real target (backend_real.py, draft)
+steps/      one file per test step, numbered as in the test procedure
+tools/      read_log.py (summary + plots), check_config.py (config matches training)
+policies/   run3.onnx, run4.onnx
+logs/       sim/ and real/, one folder per run: <date>_<time>_<policy>_<step>/
+```
+
+## Setup (sim, once)
+
+From the BoosterPolicy folder, in the training venv:
+
+```bash
+source .venv/bin/activate
+bash sim2real_t2/setup_sim.sh
+cp logs/rsl_rl/t2_velocity/*_run3/*.onnx sim2real_t2/policies/run3.onnx
+cp logs/rsl_rl/t2_velocity/*_run4/*.onnx sim2real_t2/policies/run4.onnx   # after run 4 is exported
+python sim2real_t2/tools/check_config.py --onnx sim2real_t2/policies/*.onnx
+```
+
+If a run folder holds several ONNX files, copy the one from the last checkpoint.
+
+## Running a step
+
+```bash
+python sim2real_t2/deploy/run_step.py <step> --policy run3|run4 --target sim --viewer
+```
+
+| Step | File | Policy |
+|---|---|---|
+| 1. Takeover via our pose | `01` | run 3 |
+| 2. Stand, arms still | `02` | run 3 |
+| 3. Direct takeover | `03` | run 3 |
+| 4. Stand, arm motions (run 3 reduced set) | `04` | run 3 |
+| 5. Slow walking | `05` | run 3 |
+| 6. Faster walking | `06` | run 3 |
+| 7. Direct takeover | `03` | run 4 |
+| 8. Stand, arms still | `02` | run 4 |
+| 9. Stand, arm motions (full size) | `04` | run 4 |
+| 10. Slow walking | `05` | run 4 |
+
+Example: `python sim2real_t2/deploy/run_step.py 04 --policy run4 --target sim --viewer` is step 9.
+
+**Keys** (keep the terminal focused, not the viewer window):
+
+| Key | Action |
+|---|---|
+| Enter | Take over: our pose first (3 s smooth move) or direct, as the step file says; then the policy runs |
+| `a` | Start the step's arm script (once the robot has settled) |
+| `s` | Stop: damping mode |
+| `q` / Ctrl-C | Quit (damping first if the policy is running) |
+| Up / Down, Left / Right, `z` / `x`, space | Sim: walking command vx, vy, turn in steps of 0.1; space = zero. On the robot the joystick does this |
+
+The program starts with the robot in Booster's standing mode (in sim: the
+official pose, held with Booster's preparation gains) and prints a status
+line twice a second: phase, time, command, trunk tilt, inference time, and the
+current arm motion. There is no clipping and no tilt stop.
+
+Options: `--model a|b` sim model (a training, b Booster official, default b);
+`--keys "2:enter 6:a 60:s 61:q"` timed keys for an unattended run (add `--fast`
+to run faster than real time).
+
+## Reading a log
+
+```bash
+python sim2real_t2/tools/read_log.py sim2real_t2/logs/sim/<run>
+python sim2real_t2/tools/read_log.py <sim run> <real run>     # overlay, lined up at the takeover
+```
+
+It prints falls, trunk tilt, joint tracking error and torque use per joint
+group, policy output range, loop timing, and (sim only) speed against the
+command, and saves `summary.png` in the run folder.
+
+Each row of the log (50 Hz): time, phase, the 128 policy inputs and 15
+outputs, 31 targets with kp / kd, 31 joint angles / velocities / torques, IMU
+orientation and gyro, the command, the 42 arm values, inference and loop time
+(sim also: true trunk position and velocity). Chunks are saved every 10 s, so
+an E-stop or crash loses at most 10 s.
+
+## Real target (tomorrow)
+
+`deploy/backend_real.py` and `setup_robot.sh` are drafts written from
+booster_deploy's robot code (pinned 7bb1462) and not yet run on the robot. On
+the Thor: SSH in, open `tmux`, run `setup_robot.sh` once, then the same
+commands with `--target real` (no `--viewer`). The joystick gives the walking
+commands; start and stop are the keys above.

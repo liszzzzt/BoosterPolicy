@@ -37,10 +37,12 @@ STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
 
 # Run length and curriculum timing. Every schedule below is written for a
 # 10,000-iteration run (run 1) and multiplied by RUN_SCALE, so changing the run
-# length is one number. Run 2: 3,000 iterations -> 0.3 (agreed 19 Dec).
-RUN_ITERATIONS = 3000
-RUN_SCALE = RUN_ITERATIONS / 10_000
-RUN_NAME = "run3"
+# length is one number. Run 2 and 3: 3,000 iterations -> 0.3 (agreed 19 Dec).
+RUN_SCALE = 3000 / 10_000
+# Run 4 (20 Dec) fine-tunes run 3's final checkpoint for 1,500 iterations; its
+# own schedules (section "run 4" at the end) count from the start of run 4.
+RUN_ITERATIONS = 1500
+RUN_NAME = "run4"
 
 
 def sched(iteration: float) -> float:
@@ -344,6 +346,39 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.metrics["solver_at_limit"] = MetricsTermCfg(func=t2_mdp.solver_at_limit, per_substep=True)
   cfg.metrics.update(t2_mdp.diagnostic_metric_cfgs())  # run 2 diagnostics (logging only)
 
+  # ---------------------------------------------------------------- run 4
+  # Fine-tunes run 3's final checkpoint. Run 3's curriculum is finished, so its
+  # end values hold from the first iteration; only the new parts ramp up.
+  # 1. Half of the episodes start from Booster's official standing pose, the
+  #    rest from the default pose with +-0.1 rad on the 15 policy joints.
+  ev["reset_robot_joints"] = EventTermCfg(
+    mode="reset",
+    func=t2_mdp.reset_joints_t2,
+    params={
+      "official_pose": dict(C.OFFICIAL_STAND_POSE),
+      "prob_official": 0.5,
+      "offset_joint_names": tuple(C.POLICY_JOINTS),
+      "offset_range": (-0.1, 0.1),
+    },
+  )
+  # 2. Full arm workspace: random targets up to alpha 0.8 of the half range
+  #    (no 1.5 rad cap), and the kitchen poses at full size for up to 35% of
+  #    new targets.
+  arm_cfg = cfg.commands["arm_ref"]
+  assert isinstance(arm_cfg, t2_mdp.ArmReferenceCommandCfg)
+  arm_cfg.max_delta = 3.0
+  arm_cfg.alpha_schedule = ((0.0, 0.6), (500.0, 0.8))
+  arm_cfg.pose_library = tuple(C.KITCHEN_ARM_POSES.values())
+  arm_cfg.pose_prob_schedule = ((0.0, 0.0), (500.0, 0.35))
+  # 3. Run 3's end state from the start: payloads up to 2 kg, wide commands.
+  for name in ("payload_reset", "payload_change"):
+    ev[name].params = dict(ev[name].params, max_mass_schedule=((0.0, 2.0),))
+  wide = {"lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)}
+  cfg.curriculum["command_vel"].params["velocity_stages"] = [{"step": 0, **wide}]
+  twist.ranges.lin_vel_x = wide["lin_vel_x"]
+  twist.ranges.lin_vel_y = wide["lin_vel_y"]
+  twist.ranges.ang_vel_z = wide["ang_vel_z"]
+
   # ---------------------------------------------------------------- play
   if play:
     cfg.episode_length_s = int(1e9)
@@ -359,4 +394,7 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # settings, so it is read from an environment variable:
     #   T2_PLAY_ARM_ALPHA=0 play Mjlab-T2-Velocity-Flat   (arms still)
     arm.alpha_override = float(os.environ.get("T2_PLAY_ARM_ALPHA", "0.6"))
+    # Share of kitchen poses among new arm targets (run 4), same way:
+    #   T2_PLAY_POSE_PROB=1 play Mjlab-T2-Velocity-Flat   (kitchen poses only)
+    arm.pose_prob_override = float(os.environ.get("T2_PLAY_POSE_PROB", "0.35"))
   return cfg

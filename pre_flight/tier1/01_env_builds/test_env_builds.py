@@ -109,11 +109,7 @@ def test_run2_settings(env_cfg):
   assert (walk["waist_yaw.*"], walk["waist_roll.*"], walk["waist_pitch.*"]) == (0.3, 0.15, 0.25)
   assert r["pose"].params["std_standing"]["waist_.*"] == 0.15
   assert "waist_std" not in env_cfg.curriculum
-  rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
-  assert rl.max_iterations == 3000 and RUN_SCALE == pytest.approx(0.3)
-  assert env_cfg.commands["arm_ref"].alpha_schedule[-1] == (2400.0, 0.6)
-  stages = env_cfg.curriculum["command_vel"].params["velocity_stages"]
-  assert stages[1]["step"] == 600 * 24
+  assert RUN_SCALE == pytest.approx(0.3)  # run 2/3 schedules (run 4 overrides them)
   q = env_cfg.scene.entities["robot"].init_state.joint_pos
   assert q["^left_knee_pitch_joint$"] == 0.3 and q["^left_hip_pitch_joint$"] == -0.15
   print(f"  start height {env_cfg.scene.entities['robot'].init_state.pos[2]:.4f} m, schedules x{RUN_SCALE}")
@@ -130,7 +126,29 @@ def test_run3_settings(env_cfg):
   for name in ("actions", "command", "arm_ref"):
     assert actor[name].delay_max_lag == 0, name
   assert env_cfg.observations["actor"].history_length is None  # no history
-  assert load_rl_cfg("Mjlab-T2-Velocity-Flat").run_name == "run3"
+
+
+def test_run4_settings():
+  """Run 4 (agreed 20 Dec): fine-tune of run 3 with official-pose starts and the
+  full arm workspace with kitchen poses. Read from the training config (the
+  Tier 1 fixture turns these off)."""
+  from mjlab.tasks.registry import load_rl_cfg
+
+  from mjlab_t2.velocity.env_cfgs import t2_flat_env_cfg
+
+  cfg = t2_flat_env_cfg()
+  rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
+  assert rl.run_name == "run4" and rl.max_iterations == 1500
+  reset = cfg.events["reset_robot_joints"].params
+  assert reset["prob_official"] == 0.5 and reset["offset_range"] == (-0.1, 0.1)
+  assert reset["official_pose"]["left_knee_pitch_joint"] == 0.23
+  arm = cfg.commands["arm_ref"]
+  assert arm.alpha_schedule == ((0.0, 0.6), (500.0, 0.8)) and arm.max_delta == 3.0
+  assert len(arm.pose_library) == 6 and arm.pose_prob_schedule[-1] == (500.0, 0.35)
+  assert cfg.events["payload_reset"].params["max_mass_schedule"] == ((0.0, 2.0),)
+  assert cfg.events["payload_change"].params["max_mass_schedule"] == ((0.0, 2.0),)
+  stages = cfg.curriculum["command_vel"].params["velocity_stages"]
+  assert stages == [{"step": 0, "lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)}]
 
 
 def test_push_strength():

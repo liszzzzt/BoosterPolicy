@@ -67,6 +67,32 @@ DEFAULT_JOINT_POS = dict(zip(JOINT_NAMES, [
     -0.15, 0.0, 0.0, 0.3, -0.15, 0.0,
 ]))
 
+# Booster's official standing pose (booster_deploy robots/t2.py, prepare
+# state). Only the legs differ from DEFAULT_JOINT_POS. Run 4 starts half of the
+# episodes here, so the policy can take over from Booster's own controller.
+OFFICIAL_STAND_POSE = {
+    f"{side}_{joint}": q
+    for side in ("left", "right")
+    for joint, q in (("hip_pitch_joint", 0.0), ("knee_pitch_joint", 0.23), ("ankle_pitch_joint", -0.18))
+}
+
+# Run 4: predefined kitchen arm poses, absolute left-arm targets in
+# LEFT_ARM_JOINTS order (shoulder pitch, shoulder roll, elbow pitch, elbow yaw,
+# wrist pitch, wrist yaw, wrist roll). Checked on the model (20 Dec): inside the
+# soft limits, no arm-body contact with both arms at the pose. Shoulder pitch
+# negative = forward; elbow yaw is the elbow bend. Wrist position relative to
+# the trunk origin (shoulder at z 0.16, head at z 0.30) in the comments.
+KITCHEN_ARM_POSES = {
+    "forward_pick": (-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0),   # 0.43 m ahead, shoulder height
+    "forward_low": (-0.5, -1.35, 0.0, -1.4, 0.0, 0.0, 0.0),   # 0.38 m ahead, 0.11 m lower
+    "lift_away": (0.2, -0.2, 0.0, -0.5, 0.0, 0.0, 0.0),       # arm out sideways, near horizontal
+    "backward": (1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0),        # arm back about 45 deg
+    "high_reach": (-2.5, -1.3, 0.0, -0.3, 0.0, 0.0, 0.0),     # hand 0.26 m above the head
+    "carry_side": (-1.2, -0.5, 0.0, -1.0, 0.0, 0.0, 0.0),     # forward, swept out sideways
+}
+# Left -> right arm: these joints change sign (checked: mirrored wrist positions).
+ARM_MIRROR_SIGNS = (1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0)
+
 # ---------------------------------------------------------------------------
 # Gains (kp in Nm/rad, kd in Nm*s/rad)
 # ---------------------------------------------------------------------------

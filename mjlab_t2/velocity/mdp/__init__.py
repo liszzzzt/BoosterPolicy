@@ -12,6 +12,7 @@ from .t2_terms import (
   kd_absolute,
   payload_mass,
   payload_masses,
+  reset_joints_t2,
   solver_at_limit,
   stand_still_feet,
   standing_stance,

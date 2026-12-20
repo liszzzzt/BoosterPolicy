@@ -1,13 +1,12 @@
-"""05 - Payload schedule (run-1 iterations, scaled to this run's length):
-none before 5,000, up to 1 kg until 7,500, up to 2 kg after; each hand loaded with probability 0.5; centre of mass
-within 5 cm of the palm; the critic sees the masses."""
+"""05 - Payload: run 4 (fine-tune of run 3) uses up to 2 kg from the first iteration; each hand loaded with
+probability 0.5; centre of mass within 5 cm of the palm; the critic sees the masses."""
 
 import pytest
 import torch
 
 from mjlab_t2 import t2_constants as C
 from mjlab_t2.velocity import mdp as t2_mdp
-from mjlab_t2.velocity.env_cfgs import it, sched
+from mjlab_t2.velocity.env_cfgs import it
 
 
 @pytest.fixture
@@ -36,22 +35,18 @@ def payload(fresh):
 
 def test_schedule(payload):
   env, sample, _ = payload
-  m, _ = sample(0, rounds=5)
-  assert (m == 0).all(), "no payload before the first payload stage"
-  m, _ = sample(sched(5000) - 1, rounds=5)
-  assert (m == 0).all()
-  m1, _ = sample(sched(6000))
-  m2, _ = sample(sched(9000))
-  print(f"  it {sched(6000):.0f}: max {m1.max():.3f} kg, loaded {(m1 > 0).float().mean():.3f}")
-  print(f"  it {sched(9000):.0f}: max {m2.max():.3f} kg, loaded {(m2 > 0).float().mean():.3f}")
-  assert m1.max() <= 1.0 and m1.max() > 0.9
+  m1, _ = sample(0)
+  m2, _ = sample(1500)
+  print(f"  it 0: max {m1.max():.3f} kg, loaded {(m1 > 0).float().mean():.3f}")
+  print(f"  it 1500: max {m2.max():.3f} kg, loaded {(m2 > 0).float().mean():.3f}")
+  assert m1.max() <= 2.0 and m1.max() > 1.8
   assert m2.max() <= 2.0 and m2.max() > 1.8
   assert abs((m2 > 0).float().mean().item() - 0.5) < 0.05
 
 
 def test_offset_within_5cm(payload):
   env, sample, _ = payload
-  _, off = sample(sched(9000))
+  _, off = sample(1500)
   r = off.norm(dim=-1)
   print(f"  payload CoM offset: max {r.max() * 100:.2f} cm, mean {r.mean() * 100:.2f} cm")
   assert r.max() <= 0.05 + 1e-6
@@ -59,6 +54,6 @@ def test_offset_within_5cm(payload):
 
 def test_critic_sees_payload(payload):
   env, sample, ids = payload
-  sample(sched(9000), rounds=1)
+  sample(1500, rounds=1)
   obs = t2_mdp.payload_masses(env)
   assert torch.allclose(obs, env.sim.model.body_mass[:, ids])

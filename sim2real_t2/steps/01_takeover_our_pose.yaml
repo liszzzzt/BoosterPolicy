@@ -1,0 +1,8 @@
+description: >
+  Takeover via our pose. From Booster's standing mode, a smooth 3 s move to our
+  default pose (bent knees), then the policy with zero command; hold 30 s.
+  Pass if no jerk, no dip, stays upright.
+start: our_pose
+duration_s: 30
+command_limits: {vx_forward: 0.0, vx_backward: 0.0, vy: 0.0, yaw: 0.0}
+arm_motions: []

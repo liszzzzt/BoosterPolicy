@@ -7,7 +7,9 @@ Changes from the training config, to make the checks repeatable:
   * no random pushes, no mid-episode payload changes (05 calls the payload
     function directly instead)
   * every robot gets a zero velocity command
-  * arms stay at default unless a test moves them
+  * arms stay at default unless a test moves them (no kitchen poses either)
+  * every robot starts from the default pose (run 4 trains half of the starts
+    from Booster's official pose, with offsets on the rest)
 Domain randomization (gains, masses, friction, ...) stays ON, so the numbers
 the tests print are what training will see.
 """
@@ -40,6 +42,10 @@ def env_cfg():
   twist.rel_standing_envs = 1.0
   twist.resampling_time_range = (1.0e9, 1.0e9)
   cfg.commands["arm_ref"].alpha_override = 0.0
+  cfg.commands["arm_ref"].pose_prob_override = 0.0
+  reset = cfg.events["reset_robot_joints"].params
+  reset["prob_official"] = 0.0
+  reset["offset_range"] = (0.0, 0.0)
   return cfg
 
 
@@ -58,6 +64,7 @@ def fresh(env):
   """Reset every robot and the arm command to the test defaults."""
   arm = env.command_manager.get_term("arm_ref")
   arm.cfg.alpha_override = 0.0
+  arm.cfg.pose_prob_override = 0.0
   arm.cfg.contact_sensor_name = "arm_self_contact"
   env.reset()
   robot = env.scene["robot"]

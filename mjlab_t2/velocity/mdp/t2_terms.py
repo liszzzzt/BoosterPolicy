@@ -7,6 +7,8 @@
   standing_stance         reward: feet side by side when the command is zero
   stand_still_feet        reward (run 3): foot speed when the command is zero
   joint_pos_limits_t2     reward: mjlab's soft-limit penalty, with T2 overrides
+  reset_joints_t2         event (run 4): start from Booster's official standing
+                          pose or from the default pose with random offsets
 """
 
 from __future__ import annotations
@@ -38,6 +40,40 @@ def _all_envs(env, env_ids):
 
 
 # -- events ---------------------------------------------------------------------
+
+
+def reset_joints_t2(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor | None,
+  official_pose: dict[str, float],
+  prob_official: float,
+  offset_joint_names: tuple[str, ...],
+  offset_range: tuple[float, float],
+  asset_cfg: SceneEntityCfg = _ROBOT,
+) -> None:
+  """Run 4 episode start. With probability prob_official: Booster's official
+  standing pose (the joints in official_pose, the rest at default). Otherwise:
+  the default pose plus a uniform offset on offset_joint_names. Zero velocity,
+  clamped to the soft limits. Replaces mjlab's reset_joints_by_offset."""
+  env_ids = _all_envs(env, env_ids)
+  robot: Entity = env.scene[asset_cfg.name]
+  k = len(env_ids)
+  q = robot.data.default_joint_pos[env_ids].clone()
+  off_ids, _ = robot.find_joints(list(offset_joint_names), preserve_order=True)
+  off_ids = torch.tensor(off_ids, device=env.device, dtype=torch.long)
+  q[:, off_ids] += torch.empty(k, len(off_ids), device=env.device).uniform_(*offset_range)
+  names = list(official_pose)
+  ofc_ids, _ = robot.find_joints(names, preserve_order=True)
+  ofc_ids = torch.tensor(ofc_ids, device=env.device, dtype=torch.long)
+  ofc_q = torch.tensor([official_pose[n] for n in names], device=env.device)
+  official = torch.rand(k, device=env.device) < prob_official
+  # Official envs: default everywhere except the official joints (no offsets).
+  base = robot.data.default_joint_pos[env_ids].clone()
+  base[:, ofc_ids] = ofc_q
+  q = torch.where(official.unsqueeze(-1), base, q)
+  lim = robot.data.soft_joint_pos_limits[env_ids]
+  q = q.clamp(lim[..., 0], lim[..., 1])
+  robot.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=env_ids)
 
 
 @requires_model_fields("body_mass", "body_ipos")

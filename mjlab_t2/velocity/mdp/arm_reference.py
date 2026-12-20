@@ -23,6 +23,10 @@ Trajectory, per arm (spec section "Arm reference generator"):
   Self-collision guard: if an arm presses on the robot with more than 10 N for
   more than 0.1 s, that arm gets a new target from where it is now.
 
+Run 4: with probability p (curriculum), a new target is one of the predefined
+kitchen poses (t2_constants.KITCHEN_ARM_POSES, mirrored for the right arm)
+plus +-0.15 rad per joint, instead of a random one.
+
 The next segment is always sampled in advance, so the 0.1 s / 0.3 s previews are
 exact even when a hold is about to end.
 """
@@ -90,6 +94,14 @@ class ArmReferenceCommandCfg(CommandTermCfg):
   # Fixed alpha for play / tests; None means use the schedule.
   alpha_override: float | None = None
   arm_joint_names: tuple[str, ...] = field(default_factory=lambda: tuple(C.ARM_JOINTS))
+  # Run 4: kitchen pose library (absolute left-arm poses; empty = off).
+  pose_library: tuple[tuple[float, ...], ...] = ()
+  # (training iteration, probability that a new target is a library pose).
+  pose_prob_schedule: tuple[tuple[float, float], ...] = ((0.0, 0.0),)
+  pose_jitter: float = 0.15  # rad, uniform per joint
+  mirror_signs: tuple[float, ...] = C.ARM_MIRROR_SIGNS
+  # Fixed probability for play / tests; None means use the schedule.
+  pose_prob_override: float | None = None
 
   def build(self, env: ManagerBasedRlEnv) -> ArmReferenceCommand:
     return ArmReferenceCommand(self, env)
@@ -117,6 +129,12 @@ class ArmReferenceCommand(CommandTerm):
     self.soft_lo = mid - 0.9 * half
     self.soft_hi = mid + 0.9 * half
     self.delta = half.clamp(max=cfg.max_delta)
+    if cfg.pose_library:
+      left = torch.tensor(cfg.pose_library, device=dev, dtype=torch.float)  # (P, 7)
+      signs = torch.tensor(cfg.mirror_signs, device=dev, dtype=torch.float)
+      self.library = torch.stack([left, left * signs], dim=1)  # (P, 2, 7)
+    else:
+      self.library = None
 
     self.clock = torch.zeros(n, device=dev)
     self.start = self.default.clone()
@@ -135,6 +153,7 @@ class ArmReferenceCommand(CommandTerm):
     self.metrics["arm_ref_error"] = torch.zeros(n, device=dev)
     self.metrics["arm_ref_alpha"] = torch.zeros(n, device=dev)
     self.metrics["arm_guard_triggers"] = torch.zeros(n, device=dev)
+    self.metrics["arm_pose_prob"] = torch.zeros(n, device=dev)
 
   # -- public ------------------------------------------------------------------
 
@@ -149,6 +168,15 @@ class ArmReferenceCommand(CommandTerm):
       return self.cfg.alpha_override
     iteration = self._env.common_step_counter / self.cfg.steps_per_iteration
     return piecewise_linear(self.cfg.alpha_schedule, iteration)
+
+  @property
+  def pose_prob(self) -> float:
+    if self.library is None:
+      return 0.0
+    if self.cfg.pose_prob_override is not None:
+      return self.cfg.pose_prob_override
+    iteration = self._env.common_step_counter / self.cfg.steps_per_iteration
+    return piecewise_linear(self.cfg.pose_prob_schedule, iteration)
 
   def reference_now(self) -> torch.Tensor:
     """(num_envs, 14) absolute arm joint targets for this moment."""
@@ -172,6 +200,15 @@ class ArmReferenceCommand(CommandTerm):
     u = torch.rand(len(env_ids), NUM_ARMS, JOINTS_PER_ARM, device=self.device) * 2 - 1
     on = self.active[env_ids].unsqueeze(-1).float()
     t = self.default[env_ids] + self.alpha * on * u * self.delta
+    p = self.pose_prob
+    if self.library is not None and p > 0.0:
+      k = len(env_ids)
+      pick = torch.randint(len(self.library), (k, NUM_ARMS), device=self.device)
+      arm = torch.arange(NUM_ARMS, device=self.device).expand(k, NUM_ARMS)
+      poses = self.library[pick, arm]  # (k, 2, 7)
+      poses = poses + self.cfg.pose_jitter * (torch.rand_like(poses) * 2 - 1)
+      use = (torch.rand(k, NUM_ARMS, device=self.device) < p) & self.active[env_ids]
+      t = torch.where(use.unsqueeze(-1), poses, t)
     return torch.maximum(torch.minimum(t, self.soft_hi), self.soft_lo)
 
   def _sample_move_time(self, start: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -294,6 +331,7 @@ class ArmReferenceCommand(CommandTerm):
     steps = self._env.max_episode_length
     self.metrics["arm_ref_error"] += err / steps
     self.metrics["arm_ref_alpha"][:] = self.alpha
+    self.metrics["arm_pose_prob"][:] = self.pose_prob
 
 
 @dataclass(kw_only=True)

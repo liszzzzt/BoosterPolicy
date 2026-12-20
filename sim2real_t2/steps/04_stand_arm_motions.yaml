@@ -1,0 +1,8 @@
+description: >
+  Stand with arm motions 1-5 (run 3: reduced set, run 4: full size), each
+  3 x left, 3 x right, 3 x both. Press a once the robot has settled.
+  Pass if it stays balanced; a small settling step is OK.
+start: our_pose
+duration_s: 560
+command_limits: {vx_forward: 0.0, vx_backward: 0.0, vy: 0.0, yaw: 0.0}
+arm_motions: [1, 2, 3, 4, 5]

@@ -30,7 +30,7 @@ def t2_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       max_grad_norm=1.0,
     ),
     experiment_name="t2_velocity",
-    run_name=RUN_NAME,  # log folder: logs/rsl_rl/t2_velocity/<date>_run2
+    run_name=RUN_NAME,  # log folder: logs/rsl_rl/t2_velocity/<date>_<run name>
     save_interval=100,
     num_steps_per_env=STEPS_PER_ITERATION,
     max_iterations=RUN_ITERATIONS,

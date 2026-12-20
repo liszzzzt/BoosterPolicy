@@ -105,3 +105,24 @@ def test_robot_selection_fractions(env):
   print(f"  both arms still: {still:.3f} (expect 0.3 + 0.7*0.09 = 0.363), arm active: {active:.3f} (expect 0.49)")
   assert abs(still - 0.363) < 0.03
   assert abs(active - 0.49) < 0.03
+
+
+def test_kitchen_poses(fresh):
+  """Run 4: with pose probability 1, every new target of an active arm is a
+  kitchen pose (right arm mirrored) within +-0.15 rad, inside the soft limits."""
+  env = fresh
+  arm = env.command_manager.get_term("arm_ref")
+  assert arm.library is not None and arm.library.shape == (6, 2, 7)
+  ids = torch.arange(env.num_envs, device=env.device)
+  saved = arm.active.clone()
+  arm.active[:] = True
+  arm.cfg.alpha_override, arm.cfg.pose_prob_override = 0.8, 1.0
+  try:
+    t = arm._sample_targets(ids)
+  finally:
+    arm.active[:] = saved
+    arm.cfg.alpha_override, arm.cfg.pose_prob_override = 0.0, 0.0
+  dist = (t.unsqueeze(1) - arm.library.unsqueeze(0)).abs().amax(-1).amin(1)
+  print(f"  max distance to the nearest kitchen pose: {dist.max():.3f} rad")
+  assert (dist <= 0.15 + 1e-5).all()
+  assert ((t >= arm.soft_lo - 1e-5) & (t <= arm.soft_hi + 1e-5)).all()
