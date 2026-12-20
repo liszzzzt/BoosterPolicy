@@ -4,7 +4,8 @@
   python sim2real_t2/deploy/run_step.py 01 --policy run3 --target real
 
 Step: a file in sim2real_t2/steps/, by number or name ("01", "01_takeover_stand").
-Policy: run3 | run4 (sim2real_t2/policies/<name>.onnx) or --onnx <file>.
+Policy: run3 | run4 (sim2real_t2/policies/<name>.onnx) or --onnx <file>. The
+policy name also picks the arm set (run 3 reduced, run 4 full size).
 
 Keys (in this terminal):
   Enter      take over: our pose first (smooth 3 s move) or direct, as the
@@ -154,7 +155,7 @@ def tilt_deg(quat: np.ndarray) -> float:
 def main() -> None:
   ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   ap.add_argument("step")
-  ap.add_argument("--policy", default="run3", help="run3 | run4 (policies/<name>.onnx)")
+  ap.add_argument("--policy", default="run3", help="run3 | run4 (policies/<name>.onnx); also picks the arm set")
   ap.add_argument("--onnx", help="policy file instead of policies/<policy>.onnx")
   ap.add_argument("--target", choices=["sim", "real"], default="sim")
   ap.add_argument("--model", choices=["a", "b"], default="b", help="sim model: a training, b Booster official")
@@ -168,8 +169,9 @@ def main() -> None:
   onnx = args.onnx or os.path.join(SIM2REAL, "policies", f"{args.policy}.onnx")
   if not os.path.exists(onnx):
     raise SystemExit(f"no policy file {onnx} (see the README: copy the ONNX file there)")
+  arm_set = "run4" if "run4" in args.policy else "run3"
   motions = step.get("arm_motions") or []
-  arms = ArmScript(motions) if motions else NoArms()
+  arms = ArmScript(arm_set, motions) if motions else NoArms()
   policy = WalkPolicy(onnx)
   cmd = Command(step.get("command_limits", {}))
   start = step["start"]
@@ -189,11 +191,11 @@ def main() -> None:
   folder = os.path.join(SIM2REAL, "logs", args.target, f"{stamp}_{args.policy}_{step_name}")
   log = RunLogger(folder, {
     "step": step_name, "step_cfg": step, "policy": args.policy, "onnx": onnx, "onnx_sha256": policy.sha256,
-    **robot.meta(), "command_source": "joystick" if use_sticks else "keyboard",
+    "arm_set": arm_set, **robot.meta(), "command_source": "joystick" if use_sticks else "keyboard",
   })
 
   print(f"\n=== {step_name}: {step.get('description', '').strip()}")
-  print(f"policy {args.policy} ({os.path.basename(onnx)}, sha {policy.sha256}), arm motions {motions or 'none'}")
+  print(f"policy {args.policy} ({os.path.basename(onnx)}, sha {policy.sha256}), arm set {arm_set}, motions {motions or 'none'}")
   print(f"start: {start}; limits {step.get('command_limits', {})}; planned {step.get('duration_s', '?')} s; log {folder}")
   print("keys: Enter take over | a arm script | s stop (damping) | q quit" +
         ("" if use_sticks else " | arrows / z x / space: command") + "\n")

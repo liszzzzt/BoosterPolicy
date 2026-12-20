@@ -46,16 +46,22 @@ def main() -> None:
   check("official pose", np.allclose(R.OFFICIAL_POS, [off[j] for j in J]))
   check("arm mirror", np.allclose(MIRROR, C.ARM_MIRROR_SIGNS))
   poses = {tuple(p) for p in C.KITCHEN_ARM_POSES.values()}
-  used = {tuple(w) for _, wps in MOTIONS.values() for w in wps}
-  check("arm waypoints are run 4's training kitchen poses", used <= poses)
+  run4 = {tuple(w) for _, wps in MOTIONS["run4"].values() for w in wps}
+  check("run 4 arm waypoints are training kitchen poses", run4 <= poses)
 
   from mjlab_t2.t2_model import build_t2_model
 
   m = build_t2_model()
   arm_lim = np.array([m.jnt_range[m.joint(j).id] for j in C.LEFT_ARM_JOINTS])
   mid, half = arm_lim.mean(1), (arm_lim[:, 1] - arm_lim[:, 0]) / 2
-  w = np.array([w for _, wps in MOTIONS.values() for w in wps])
-  check("arm waypoints inside the soft limits", (np.abs(w - mid) <= 0.9 * half + 1e-6).all())
+  for s in ("run3", "run4"):
+    w = np.array([w for _, wps in MOTIONS[s].values() for w in wps])
+    check(f"{s} arm waypoints inside the soft limits", (np.abs(w - mid) <= 0.9 * half + 1e-6).all())
+  w3 = np.array([w for _, wps in MOTIONS["run3"].values() for w in wps])
+  d = R.DEFAULT_POS[R.ARM_IDS][:7]
+  reach = np.minimum(half, 1.5) * 0.6
+  check("run3 arm waypoints inside run 3's trained range (default +- 0.6 * min(half range, 1.5))",
+        (np.abs(w3 - d) <= reach + 1e-6).all())
 
   for path in args.onnx:
     import onnxruntime as ort

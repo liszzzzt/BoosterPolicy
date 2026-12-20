@@ -37,12 +37,12 @@ python sim2real_t2/deploy/run_step.py <step> --policy run3|run4 --target sim --v
 |---|---|---|
 | 1. Takeover via our pose, then stand | `01` | run 3 |
 | 2. Direct takeover | `02` | run 3 |
-| 3. Stand, arm motions | `03` | run 3 |
+| 3. Stand, arm motions (run 3 reduced set) | `03` | run 3 |
 | 4. Slow walking | `04` | run 3 |
 | 5. Faster walking | `05` | run 3 |
 | 6. Takeover via our pose, then stand | `01` | run 4 |
 | 7. Direct takeover | `02` | run 4 |
-| 8. Stand, arm motions | `03` | run 4 |
+| 8. Stand, arm motions (full size) | `03` | run 4 |
 | 9. Slow walking | `04` | run 4 |
 
 Example: `python sim2real_t2/deploy/run_step.py 03 --policy run4 --target sim --viewer` is step 8.

@@ -1,6 +1,6 @@
 description: >
-  Stand with arm motions 1-5 (full size, both policies), each once with the
-  left arm, the right arm, then both. Press a once the robot has settled.
+  Stand with arm motions 1-5 (run 3: reduced set, run 4: full size), each
+  once with the left arm, the right arm, then both. Press a once the robot has settled.
   Pass if it stays balanced; a small settling step is OK.
 start: our_pose
 duration_s: 200
