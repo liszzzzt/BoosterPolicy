@@ -3,7 +3,9 @@
 Each motion is a list of left-arm waypoints (absolute joint targets in
 LEFT_ARM_JOINTS order); the right arm mirrors it. A motion runs:
   default -> waypoint 1 -> ... -> waypoint N -> default
-with a MOVE_S minimum-jerk move into each pose, HOLD_S at each waypoint and
+with a minimum-jerk move into each pose (MOVE_S, made longer when needed so
+no joint goes faster than MAX_SPEED, the limit the policies were trained
+with), HOLD_S at each waypoint and
 REST_S at default after the return. Each motion plays once with the left
 arm, then the right arm, then both.
 
@@ -25,6 +27,7 @@ import numpy as np
 from . import robot_config as R
 
 MOVE_S, HOLD_S, REST_S = 2.5, 3.0, 3.0
+MAX_SPEED = 1.0  # rad/s, peak joint speed (training: arm reference max_joint_speed)
 REPEATS = 1
 PREVIEW_S = (0.1, 0.3)
 MIRROR = np.array([1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0])  # left -> right arm
@@ -68,7 +71,9 @@ class ArmScript:
           label = f"motion {mid} {name}, {side}"
           poses = [DEFAULT_ARMS] + [self._both(np.array(w), side) for w in waypoints] + [DEFAULT_ARMS]
           for a, b in zip(poses[:-1], poses[1:]):
-            self.segments.append((MOVE_S, a, b, label))
+            # Peak speed of a minimum-jerk move is 1.875 * distance / time.
+            move = max(MOVE_S, 1.875 * float(np.abs(b - a).max()) / MAX_SPEED)
+            self.segments.append((move, a, b, label))
             hold = REST_S if b is DEFAULT_ARMS else HOLD_S
             self.segments.append((hold, b, b, label))
     self.total_s = sum(s[0] for s in self.segments)

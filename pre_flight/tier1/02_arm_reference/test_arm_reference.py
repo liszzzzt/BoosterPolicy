@@ -126,3 +126,28 @@ def test_kitchen_poses(fresh):
   print(f"  max distance to the nearest kitchen pose: {dist.max():.3f} rad")
   assert (dist <= 0.15 + 1e-5).all()
   assert ((t >= arm.soft_lo - 1e-5) & (t <= arm.soft_hi + 1e-5)).all()
+
+
+def test_mirrored_arms(hoist):
+  """Run 4: a mirrored robot's right arm reference is the left arm's, mirrored,
+  at every moment (poses and timing)."""
+  env = hoist.env
+  arm = env.command_manager.get_term("arm_ref")
+  ids = torch.arange(env.num_envs, device=env.device)
+  arm.cfg.alpha_override, arm.cfg.pose_prob_override, arm.cfg.prob_mirrored = 0.8, 0.5, 1.0
+  arm.cfg.prob_both_arms_still, arm.cfg.prob_arm_active = 0.0, 1.0
+  try:
+    arm._resample_command(ids)
+    assert arm.mirrored.all()
+    sg = arm.mirror_signs
+    worst = 0.0
+    for _ in range(300):
+      hoist.step()
+      ref = arm.reference_now().view(env.num_envs, 2, 7)
+      worst = max(worst, (ref[:, 1] - ref[:, 0] * sg).abs().max().item())
+    print(f"  max |right - mirrored left| over 6 s: {worst:.2e} rad")
+    assert worst < 1e-5
+  finally:
+    arm.cfg.alpha_override, arm.cfg.pose_prob_override, arm.cfg.prob_mirrored = 0.0, 0.0, 0.0
+    arm.cfg.prob_both_arms_still, arm.cfg.prob_arm_active = 0.3, 0.7
+    arm._resample_command(ids)

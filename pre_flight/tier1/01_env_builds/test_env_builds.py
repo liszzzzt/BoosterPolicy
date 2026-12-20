@@ -145,6 +145,7 @@ def test_run4_settings():
   arm = cfg.commands["arm_ref"]
   assert arm.alpha_schedule == ((0.0, 0.6), (500.0, 0.8)) and arm.max_delta == 3.0
   assert len(arm.pose_library) == 6 and arm.pose_prob_schedule[-1] == (500.0, 0.35)
+  assert arm.prob_mirrored == 0.3
   assert cfg.events["payload_reset"].params["max_mass_schedule"] == ((0.0, 2.0),)
   assert cfg.events["payload_change"].params["max_mass_schedule"] == ((0.0, 2.0),)
   stages = cfg.curriculum["command_vel"].params["velocity_stages"]

@@ -370,7 +370,10 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   arm_cfg.alpha_schedule = ((0.0, 0.6), (500.0, 0.8))
   arm_cfg.pose_library = tuple(C.KITCHEN_ARM_POSES.values())
   arm_cfg.pose_prob_schedule = ((0.0, 0.0), (500.0, 0.35))
-  # 3. Run 3's end state from the start: payloads up to 2 kg, wide commands.
+  # 3. In 30% of the robots with both arms active, the right arm mirrors the
+  #    left (two-handed motions, as in the hardware test's "both arms" part).
+  arm_cfg.prob_mirrored = 0.3
+  # 4. Run 3's end state from the start: payloads up to 2 kg, wide commands.
   for name in ("payload_reset", "payload_change"):
     ev[name].params = dict(ev[name].params, max_mass_schedule=((0.0, 2.0),))
   wide = {"lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)}

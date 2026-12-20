@@ -43,6 +43,7 @@ def env_cfg():
   twist.resampling_time_range = (1.0e9, 1.0e9)
   cfg.commands["arm_ref"].alpha_override = 0.0
   cfg.commands["arm_ref"].pose_prob_override = 0.0
+  cfg.commands["arm_ref"].prob_mirrored = 0.0
   reset = cfg.events["reset_robot_joints"].params
   reset["prob_official"] = 0.0
   reset["offset_range"] = (0.0, 0.0)

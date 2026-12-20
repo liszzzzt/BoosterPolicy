@@ -27,6 +27,10 @@ Run 4: with probability p (curriculum), a new target is one of the predefined
 kitchen poses (t2_constants.KITCHEN_ARM_POSES, mirrored for the right arm)
 plus +-0.15 rad per joint, instead of a random one.
 
+Run 4: in a share of the robots with both arms active (prob_mirrored), the
+right arm mirrors the left arm exactly (same poses, same timing), as in
+two-handed kitchen work and the "both arms" part of the hardware test.
+
 The next segment is always sampled in advance, so the 0.1 s / 0.3 s previews are
 exact even when a hold is about to end.
 """
@@ -99,6 +103,9 @@ class ArmReferenceCommandCfg(CommandTermCfg):
   # (training iteration, probability that a new target is a library pose).
   pose_prob_schedule: tuple[tuple[float, float], ...] = ((0.0, 0.0),)
   pose_jitter: float = 0.15  # rad, uniform per joint
+  # Run 4: probability (per episode, among robots with both arms active) that
+  # the right arm mirrors the left arm.
+  prob_mirrored: float = 0.0
   mirror_signs: tuple[float, ...] = C.ARM_MIRROR_SIGNS
   # Fixed probability for play / tests; None means use the schedule.
   pose_prob_override: float | None = None
@@ -146,6 +153,8 @@ class ArmReferenceCommand(CommandTerm):
     self.next_move = torch.ones(n, NUM_ARMS, device=dev)
     self.next_hold = torch.ones(n, NUM_ARMS, device=dev)
     self.active = torch.zeros(n, NUM_ARMS, dtype=torch.bool, device=dev)
+    self.mirrored = torch.zeros(n, dtype=torch.bool, device=dev)
+    self.mirror_signs = torch.tensor(cfg.mirror_signs, device=dev, dtype=torch.float)
     self.contact_time = torch.zeros(n, NUM_ARMS, device=dev)
 
     n_out = NUM_ARMS * JOINTS_PER_ARM * (1 + len(cfg.preview_times))
@@ -262,6 +271,7 @@ class ArmReferenceCommand(CommandTerm):
     self.next_target[env_ids] = torch.where(keep.unsqueeze(-1), old_t, self.next_target[env_ids])
     self.next_move[env_ids] = torch.where(keep, old_m, self.next_move[env_ids])
     self.next_hold[env_ids] = torch.where(keep, old_h, self.next_hold[env_ids])
+    self._apply_mirror()
 
   def _retarget(self, mask: torch.Tensor) -> None:
     """New target from the current point for the (env, arm) pairs in mask."""
@@ -283,6 +293,20 @@ class ArmReferenceCommand(CommandTerm):
     self.next_target[env_ids] = torch.where(m3, self.next_target[env_ids], old[0])
     self.next_move[env_ids] = torch.where(m, self.next_move[env_ids], old[1])
     self.next_hold[env_ids] = torch.where(m, self.next_hold[env_ids], old[2])
+    self._apply_mirror()
+
+  def _apply_mirror(self) -> None:
+    """Mirrored robots: the right arm copies the left arm's segments."""
+    m = self.mirrored
+    if not m.any():
+      return
+    sg = self.mirror_signs
+    for name in ("start", "target", "next_target"):
+      x = getattr(self, name)
+      x[m, 1] = x[m, 0] * sg
+    for name in ("t0", "move", "hold", "next_move", "next_hold"):
+      x = getattr(self, name)
+      x[m, 1] = x[m, 0]
 
   def _write_command(self) -> None:
     times = [self.clock] + [self.clock + dt for dt in self.cfg.preview_times]
@@ -297,6 +321,8 @@ class ArmReferenceCommand(CommandTerm):
     still = torch.rand(k, device=self.device) < self.cfg.prob_both_arms_still
     arm_on = torch.rand(k, NUM_ARMS, device=self.device) < self.cfg.prob_arm_active
     self.active[env_ids] = arm_on & ~still.unsqueeze(-1)
+    both = self.active[env_ids].all(-1)
+    self.mirrored[env_ids] = both & (torch.rand(k, device=self.device) < self.cfg.prob_mirrored)
     self.clock[env_ids] = 0.0
     self.start[env_ids] = self.default[env_ids]
     self.target[env_ids] = self.default[env_ids]
@@ -305,6 +331,7 @@ class ArmReferenceCommand(CommandTerm):
     self.hold[env_ids] = self._sample_hold_time(k)
     self.contact_time[env_ids] = 0.0
     self._sample_next(env_ids)
+    self._apply_mirror()
     self._write_command()
 
   def _update_command(self, env_ids: torch.Tensor | None) -> None:
@@ -319,6 +346,8 @@ class ArmReferenceCommand(CommandTerm):
       pressing = force > self.cfg.contact_force_threshold
       self.contact_time = torch.where(pressing, self.contact_time + self._env.step_dt, 0.0)
       trigger = self.contact_time > self.cfg.contact_time_threshold
+      # Mirrored robots: a contact on either arm retargets both.
+      trigger = torch.where(self.mirrored.unsqueeze(-1), trigger.any(-1, keepdim=True).expand_as(trigger), trigger)
       if trigger.any():
         self._retarget(trigger)
         self.contact_time[trigger] = 0.0
