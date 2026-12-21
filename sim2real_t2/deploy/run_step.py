@@ -184,7 +184,7 @@ def main() -> None:
   else:
     from deploy.backend_real import RealBackend
 
-    robot = RealBackend()
+    robot = RealBackend(use_joystick=not args.keyboard_cmd)
   use_sticks = args.target == "real" and not args.keyboard_cmd
 
   stamp = time.strftime("%Y%m%d_%H%M%S")

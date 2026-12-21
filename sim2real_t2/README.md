@@ -83,10 +83,22 @@ orientation and gyro, the command, the 42 arm values, inference and loop time
 (sim also: true trunk position and velocity). Chunks are saved every 10 s, so
 an E-stop or crash loses at most 10 s.
 
-## Real target (tomorrow)
+## Real target (the Thor)
 
-`deploy/backend_real.py` and `setup_robot.sh` are drafts written from
-booster_deploy's robot code (pinned 7bb1462) and not yet run on the robot. On
-the Thor: SSH in, open `tmux`, run `setup_robot.sh` once, then the same
-commands with `--target real` (no `--viewer`). The joystick gives the walking
-commands; start and stop are the keys above.
+Once, in `~/.bashrc` on the Thor:
+
+```bash
+export ROS_DOMAIN_ID=0
+source /opt/ros/kilted/setup.bash
+source /opt/booster/BoosterRos2Interface/install/setup.bash
+```
+
+Then `bash sim2real_t2/setup_robot.sh` (installs onnxruntime; add `joystick`
+to also set up the joystick reader). Copy `policies/run3.onnx` (and `run4.onnx`).
+
+Run each step from an SSH shell inside `tmux`, with the same commands and
+`--target real` (no `--viewer`). With `--keyboard-cmd` the walking commands come
+from the arrow keys, `z` / `x` and space, exactly as in sim; without it, from
+the joystick. Start and stop are the keys above.
+
+`deploy/backend_real.py` follows booster_deploy's robot code (pinned 7bb1462).

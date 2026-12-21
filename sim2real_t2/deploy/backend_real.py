@@ -8,13 +8,15 @@ It follows booster_deploy's BoosterRobotPortal (pinned 7bb1462) closely:
   joint_ctrl (booster_interface/LowCmd)    per-motor q, kp, kd (serial order)
   booster_rpc_service                      mode changes: damping 0, walking 2,
                                            custom 3 (API 2000), status (2018)
-Walking commands: the joystick, read by booster_deploy's RemoteControlService
-(evdev gamepad, or the /remote_controller_state topic), with its keyboard
-listener switched off so the runner's keys are not stolen. Sticks give
--1 .. 1; the runner scales them by the step's limits.
+Walking commands: the keyboard (run_step.py --keyboard-cmd), or the joystick,
+read by booster_deploy's RemoteControlService (evdev gamepad, or the
+/remote_controller_state topic) with its keyboard listener switched off so the
+runner's keys are not stolen. Sticks give -1 .. 1; the runner scales them by
+the step's limits. The joystick reader is only started when it is used.
 
-Needs on the Thor: ROS 2 (rclpy), booster_interface, booster_deploy on the
-Python path (for RemoteControlService), evdev, numpy, onnxruntime, pyyaml.
+Needs on the Thor: ROS 2 (rclpy), booster_interface (source
+/opt/booster/BoosterRos2Interface/install/setup.bash, ROS_DOMAIN_ID=0), numpy,
+onnxruntime, pyyaml. For the joystick only: booster_deploy (external/) and evdev.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ _API_CHANGE_MODE, _API_GET_STATUS = 2000, 2018
 class RealBackend:
   name = "real"
 
-  def __init__(self):
+  def __init__(self, use_joystick: bool = False):
     import rclpy
     from booster_interface.msg import LowCmd, LowState, MotorCmd
     from booster_interface.srv import RpcService
@@ -75,7 +77,9 @@ class RealBackend:
     self.spin_thread = threading.Thread(target=self._spin, daemon=True)
     self.spin_thread.start()
 
-    self.joystick = self._make_joystick()
+    self.joystick = self._make_joystick() if use_joystick else None
+    if not use_joystick:
+      self.joystick_name = "not used (keyboard commands)"
     self.mode = "walking"  # assumed: the robot stands in Booster's walking mode when we start
     self._next = time.perf_counter()
 
@@ -186,10 +190,11 @@ class RealBackend:
 
   def close(self) -> None:
     self._running = False
-    try:
-      self.joystick.close()
-    except Exception:
-      pass
+    if self.joystick is not None:
+      try:
+        self.joystick.close()
+      except Exception:
+        pass
     self.spin_thread.join(timeout=1.0)
     if self.rclpy.ok():
       self.rclpy.shutdown()
