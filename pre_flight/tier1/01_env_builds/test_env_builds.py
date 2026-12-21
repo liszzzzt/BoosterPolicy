@@ -141,6 +141,7 @@ def test_run5_settings():
   cfg = t2_flat_env_cfg()
   rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
   assert rl.run_name == "run5" and rl.max_iterations == 3000 and rl.algorithm.entropy_coef == 0.01
+  assert cfg.scene.num_envs == 4096, "training must run 4096 robots (mjlab's default is 1)"
   assert env_cfgs.RUN_SCALE == pytest.approx(0.3)
   ev = cfg.events
   reset = ev["reset_robot_joints"].params

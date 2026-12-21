@@ -46,6 +46,11 @@ RUN_SCALE = 3000 / 10_000
 # its floor while the action noise grew.
 RUN_ITERATIONS = 3000
 RUN_NAME = "run5"
+# Robots trained in parallel. mjlab's default is 1; run 3 got 4096 from the
+# command line (--env.scene.num-envs 4096). Runs 4, 4b and the first run 5 were
+# started without it and trained a single robot, so they could not learn.
+# Now the training default; play mode keeps mjlab's own choice.
+NUM_ENVS = 4096
 # When resuming a run (train --agent.resume True), load the policy without its
 # optimizer state, see runner.py. Not used by a run from scratch.
 FRESH_OPTIMIZER_ON_RESUME = True
@@ -429,8 +434,11 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   arm_cfg.target_ranges = C.RUN5_ARM_RANGES
   arm_cfg.alpha_schedule = ((0.0, 0.0), (sched(2000), 0.0), (sched(4000), 0.5), (sched(8000), 1.0))
 
+  cfg.scene.num_envs = NUM_ENVS
+
   # ---------------------------------------------------------------- play
   if play:
+    cfg.scene.num_envs = 1  # as before; mjlab's play command sets its own count
     cfg.episode_length_s = int(1e9)
     cfg.observations["actor"].enable_corruption = False
     cfg.events.pop("push_robot", None)
