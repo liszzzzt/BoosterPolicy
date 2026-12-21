@@ -31,3 +31,5 @@ sim2sim_booster/models/
 sim2real_t2/external/
 sim2real_t2/sim_models/
 sim2real_t2/logs/
+
+!sim2real_t2/policies/*.onnx
