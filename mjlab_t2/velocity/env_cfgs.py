@@ -388,24 +388,37 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   actor["projected_gravity"].func = t2_mdp.projected_gravity_imu_bias
   actor["projected_gravity"].params = {"max_angle_deg": imu_deg}
   ev["imu_bias"] = EventTermCfg(mode="reset", func=t2_mdp.resample_imu_bias, params={"max_angle_deg": imu_deg})
-  # 5. Joint offsets +-0.04 rad (was +-0.015): left / right difference on the robot.
-  ev["encoder_bias"].params["bias_range"] = (-0.04, 0.04)
-  # 6. Joint friction 0-1.5 Nm on waist and legs (arms and head stay 0-0.3),
-  #    plus 0-1 Nm*s/rad extra joint damping on waist and legs: the real gait
-  #    twisted ~3.5x more than sim.
+  # 5. Joint offsets +-0.02 rad (was +-0.015). The joint probe found left and
+  #    right legs alike (offsets <= 0.009 rad): the gait's left / right
+  #    difference is not the joints; the sideways CoM range (2.) covers it.
+  ev["encoder_bias"].params["bias_range"] = (-0.02, 0.02)
+  # 6. Joint friction and extra damping per joint group, from fitting the sim
+  #    joint probe to the real one (21 Dec, coarse grid, about +-50%): the
+  #    parallel-driven waist pitch / roll and ankles differ most from the
+  #    model. Arms and head keep 0-0.3 Nm friction. (The motor delay for waist
+  #    and legs is 0-30 ms, t2_robot.DELAY_MAX_STEPS_LEGS.)
   ev["joint_friction"].params["asset_cfg"] = SceneEntityCfg(
     "robot", joint_names=_exact(C.HEAD_JOINTS + C.LEFT_ARM_JOINTS + C.RIGHT_ARM_JOINTS)
   )
-  ev["joint_friction_legs"] = EventTermCfg(
-    mode="startup",
-    func=dr.joint_friction,
-    params={"ranges": (0.0, 1.5), "operation": "abs", "asset_cfg": SceneEntityCfg("robot", joint_names=_exact(C.POLICY_JOINTS))},
-  )
-  ev["joint_damping_legs"] = EventTermCfg(
-    mode="startup",
-    func=dr.joint_damping,
-    params={"ranges": (0.0, 1.0), "operation": "add", "asset_cfg": SceneEntityCfg("robot", joint_names=_exact(C.POLICY_JOINTS))},
-  )
+  waist_pr = ["waist_pitch_joint", "waist_roll_joint"]
+  ankle_p = ["left_ankle_pitch_joint", "right_ankle_pitch_joint"]
+  ankle_r = ["left_ankle_roll_joint", "right_ankle_roll_joint"]
+  hips_knees = [j for j in C.POLICY_JOINTS if ("hip" in j or "knee" in j)]
+  groups = {  # name: (joints, friction Nm, extra damping Nm*s/rad)
+    "waist_pr": (waist_pr, (0.0, 5.0), (0.0, 1.0)),
+    "waist_yaw": (["waist_yaw_joint"], (0.0, 1.5), (0.0, 1.0)),
+    "hips_knees": (hips_knees, (0.0, 1.5), (0.0, 3.0)),
+    "ankle_pitch": (ankle_p, (0.0, 3.0), (0.0, 8.0)),
+    "ankle_roll": (ankle_r, (0.0, 3.0), (0.0, 4.0)),
+  }
+  for name, (joints, fric, damp) in groups.items():
+    sel = SceneEntityCfg("robot", joint_names=_exact(joints))
+    ev[f"joint_friction_{name}"] = EventTermCfg(
+      mode="startup", func=dr.joint_friction, params={"ranges": fric, "operation": "abs", "asset_cfg": sel}
+    )
+    ev[f"joint_damping_{name}"] = EventTermCfg(
+      mode="startup", func=dr.joint_damping, params={"ranges": damp, "operation": "add", "asset_cfg": sel}
+    )
   # 7. Foot friction from 0.25 (was 0.3).
   ev["foot_friction"].params["ranges"] = (0.25, 1.6)
   # 8. Arms: random targets in a per-joint range, slightly wider than run 3

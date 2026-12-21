@@ -89,7 +89,7 @@ def test_randomization_applied(env):
   local, _ = robot.find_geoms([f"^{C.FOOT_GEOMS['left']}$"])
   g = int(robot.indexing.geom_ids[local[0]])
   mu = fr[:, g, 0]
-  assert (mu >= 0.3 - 1e-6).all() and (mu <= 1.6 + 1e-6).all()
+  assert (mu >= 0.25 - 1e-6).all() and (mu <= 1.6 + 1e-6).all()  # run 5: from 0.25
   print(f"  foot friction per robot: {mu.min():.2f} .. {mu.max():.2f}")
   kd = -model.actuator_biasprm[:, :, 2]
   assert kd.std(dim=0).max() > 0, "kd should differ between robots"
@@ -151,10 +151,22 @@ def test_run5_settings():
   assert ev["trunk_mass"].params["ranges"] == (0.0, 2.0) and ev["trunk_mass"].params["operation"] == "add"
   assert cfg.observations["actor"].terms["projected_gravity"].params == {"max_angle_deg": 2.0}
   assert ev["imu_bias"].params["max_angle_deg"] == 2.0
-  assert ev["encoder_bias"].params["bias_range"] == (-0.04, 0.04)
-  assert ev["joint_friction_legs"].params["ranges"] == (0.0, 1.5)
-  assert ev["joint_friction"].params["ranges"] == (0.0, 0.3)
-  assert ev["joint_damping_legs"].params["ranges"] == (0.0, 1.0)
+  assert ev["encoder_bias"].params["bias_range"] == (-0.02, 0.02)
+  assert ev["joint_friction"].params["ranges"] == (0.0, 0.3)  # arms and head
+  expect = {"waist_pr": ((0.0, 5.0), (0.0, 1.0)), "waist_yaw": ((0.0, 1.5), (0.0, 1.0)),
+            "hips_knees": ((0.0, 1.5), (0.0, 3.0)), "ankle_pitch": ((0.0, 3.0), (0.0, 8.0)),
+            "ankle_roll": ((0.0, 3.0), (0.0, 4.0))}
+  covered = []
+  for name, (fric, damp) in expect.items():
+    assert ev[f"joint_friction_{name}"].params["ranges"] == fric, name
+    assert ev[f"joint_damping_{name}"].params["ranges"] == damp, name
+    covered += list(ev[f"joint_friction_{name}"].params["asset_cfg"].joint_names)
+  assert sorted(covered) == sorted(f"^{j}$" for j in C.POLICY_JOINTS)  # every policy joint once
+  # Motor delay: waist and legs 0-6 physics steps (0-30 ms), arms and head 0-2.
+  for act in cfg.scene.entities["robot"].articulation.actuators:
+    names = [n.strip("^$") for n in act.target_names_expr]
+    legs = set(names) <= set(C.POLICY_JOINTS)
+    assert act.delay_max_lag == (6 if legs else 2), names
   assert ev["foot_friction"].params["ranges"] == (0.25, 1.6)
   arm = cfg.commands["arm_ref"]
   assert arm.target_ranges == C.RUN5_ARM_RANGES and not arm.pose_library and arm.prob_mirrored == 0.0

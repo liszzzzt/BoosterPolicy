@@ -46,7 +46,10 @@ STANDING_TRUNK_HEIGHT = standing_trunk_height()
 
 # Command delay, in 5 ms physics steps (spec: 0-10 ms).
 DELAY_MIN_STEPS = 0
-DELAY_MAX_STEPS = 2
+DELAY_MAX_STEPS = 2  # physics steps of 5 ms: arms and head, 0-10 ms
+# Run 5: waist and legs 0-30 ms. The joint probe on the real T2 (21 Dec) showed
+# ~25 ms more lag than sim at slow motion, on every waist / leg joint.
+DELAY_MAX_STEPS_LEGS = 6
 
 SOFT_LIMIT_FACTOR = 0.9
 
@@ -68,7 +71,7 @@ def _actuator_groups() -> tuple[BuiltinPositionActuatorCfg, ...]:
         effort_limit=effort,
         # armature / frictionloss left as None: keep the Studio XML values.
         delay_min_lag=DELAY_MIN_STEPS,
-        delay_max_lag=DELAY_MAX_STEPS,
+        delay_max_lag=DELAY_MAX_STEPS_LEGS if set(names) <= set(C.POLICY_JOINTS) else DELAY_MAX_STEPS,
       )
     )
   return tuple(cfgs)
