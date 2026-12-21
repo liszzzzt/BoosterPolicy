@@ -107,29 +107,38 @@ def test_robot_selection_fractions(env):
   assert abs(active - 0.49) < 0.03
 
 
-def test_kitchen_poses(fresh):
-  """Run 4: with pose probability 1, every new target of an active arm is a
-  kitchen pose (right arm mirrored) within +-0.15 rad, inside the soft limits."""
+def test_run5_ranges(fresh):
+  """Run 5: at alpha 1 every random target of an active arm lies in the
+  per-joint range (t2_constants.RUN5_ARM_RANGES, right arm mirrored) and the
+  samples reach close to both ends of each range."""
+  from mjlab_t2 import t2_constants as C
+
   env = fresh
   arm = env.command_manager.get_term("arm_ref")
-  assert arm.library is not None and arm.library.shape == (6, 2, 7)
+  assert arm.span_hi is not None
+  sg = torch.tensor(C.ARM_MIRROR_SIGNS, device=env.device)
+  lo_l = torch.tensor([r[0] for r in C.RUN5_ARM_RANGES], device=env.device)
+  hi_l = torch.tensor([r[1] for r in C.RUN5_ARM_RANGES], device=env.device)
+  lo = torch.stack([lo_l, torch.where(sg > 0, lo_l, -hi_l)])
+  hi = torch.stack([hi_l, torch.where(sg > 0, hi_l, -lo_l)])
   ids = torch.arange(env.num_envs, device=env.device)
   saved = arm.active.clone()
   arm.active[:] = True
-  arm.cfg.alpha_override, arm.cfg.pose_prob_override = 0.8, 1.0
+  arm.cfg.alpha_override = 1.0
   try:
-    t = arm._sample_targets(ids)
+    t = torch.cat([arm._sample_targets(ids) for _ in range(50)])
   finally:
     arm.active[:] = saved
-    arm.cfg.alpha_override, arm.cfg.pose_prob_override = 0.0, 0.0
-  dist = (t.unsqueeze(1) - arm.library.unsqueeze(0)).abs().amax(-1).amin(1)
-  print(f"  max distance to the nearest kitchen pose: {dist.max():.3f} rad")
-  assert (dist <= 0.15 + 1e-5).all()
-  assert ((t >= arm.soft_lo - 1e-5) & (t <= arm.soft_hi + 1e-5)).all()
+    arm.cfg.alpha_override = 0.0
+  assert ((t >= lo - 1e-5) & (t <= hi + 1e-5)).all()
+  reach_lo = (t.amin(0) - lo).abs().max().item()
+  reach_hi = (hi - t.amax(0)).abs().max().item()
+  print(f"  samples come within {reach_lo:.3f} / {reach_hi:.3f} rad of the range ends")
+  assert reach_lo < 0.1 and reach_hi < 0.1
 
 
 def test_mirrored_arms(hoist):
-  """Run 4: a mirrored robot's right arm reference is the left arm's, mirrored,
+  """Run 4 option (off in run 5): a mirrored robot's right arm reference is the left arm's, mirrored,
   at every moment (poses and timing)."""
   env = hoist.env
   arm = env.command_manager.get_term("arm_ref")

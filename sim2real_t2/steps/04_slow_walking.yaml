@@ -2,7 +2,7 @@ description: >
   Slow walking with the joystick: forward 0.2-0.3 m/s for about 3 m, stop;
   backward 0.2; sideways 0.2; turn 0.3 rad/s.
   Pass if it follows the command and stops within about 2 steps.
-start: our_pose
+start: direct
 duration_s: 180
 command_limits: {vx_forward: 0.3, vx_backward: 0.2, vy: 0.2, yaw: 0.3}
 arm_motions: []

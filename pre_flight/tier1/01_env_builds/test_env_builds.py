@@ -128,33 +128,40 @@ def test_run3_settings(env_cfg):
   assert env_cfg.observations["actor"].history_length is None  # no history
 
 
-def test_run4_settings():
-  """Run 4b (agreed 21 Dec): fine-tune of run 3 with official-pose starts and the
-  full arm workspace with kitchen poses; schedules start at run 3's end, fresh
-  optimizer on resume, entropy 0.005. Read from the training config (the
-  Tier 1 fixture turns these off)."""
+def test_run5_settings():
+  """Run 5 (agreed 21 Dec): run 3's recipe from scratch plus the sim-to-real
+  changes from the first hardware day and a slightly wider arm range. Read from
+  the training config (the Tier 1 fixture turns the starts and IMU tilt off)."""
   from mjlab.tasks.registry import load_rl_cfg
 
-  from mjlab_t2.velocity.env_cfgs import t2_flat_env_cfg
+  from mjlab_t2 import t2_constants as C
+  from mjlab_t2.velocity import env_cfgs
+  from mjlab_t2.velocity.env_cfgs import sched, t2_flat_env_cfg
 
   cfg = t2_flat_env_cfg()
   rl = load_rl_cfg("Mjlab-T2-Velocity-Flat")
-  from mjlab_t2.velocity import env_cfgs
-
-  assert rl.run_name == "run4b" and rl.max_iterations == 2000
-  assert rl.algorithm.entropy_coef == 0.005 and env_cfgs.FRESH_OPTIMIZER_ON_RESUME
-  assert env_cfgs.RESUME_ITERATION == 3000
-  reset = cfg.events["reset_robot_joints"].params
-  assert reset["prob_official"] == 0.5 and reset["offset_range"] == (-0.1, 0.1)
-  assert reset["official_pose"]["left_knee_pitch_joint"] == 0.23
+  assert rl.run_name == "run5" and rl.max_iterations == 3000 and rl.algorithm.entropy_coef == 0.01
+  assert env_cfgs.RUN_SCALE == pytest.approx(0.3)
+  ev = cfg.events
+  reset = ev["reset_robot_joints"].params
+  assert reset["prob_official"] == 0.5 and reset["official_jitter"] == 0.05 and reset["offset_range"] == (-0.1, 0.1)
+  assert reset["official_pose"]["left_knee_pitch_joint"] == 0.19
+  assert reset["official_pose"]["right_ankle_pitch_joint"] == -0.15
+  assert ev["base_com"].params["ranges"] == {0: (-0.05, 0.05), 1: (-0.04, 0.04), 2: (-0.03, 0.03)}
+  assert ev["trunk_mass"].params["ranges"] == (0.0, 2.0) and ev["trunk_mass"].params["operation"] == "add"
+  assert cfg.observations["actor"].terms["projected_gravity"].params == {"max_angle_deg": 2.0}
+  assert ev["imu_bias"].params["max_angle_deg"] == 2.0
+  assert ev["encoder_bias"].params["bias_range"] == (-0.04, 0.04)
+  assert ev["joint_friction_legs"].params["ranges"] == (0.0, 1.5)
+  assert ev["joint_friction"].params["ranges"] == (0.0, 0.3)
+  assert ev["joint_damping_legs"].params["ranges"] == (0.0, 1.0)
+  assert ev["foot_friction"].params["ranges"] == (0.25, 1.6)
   arm = cfg.commands["arm_ref"]
-  assert arm.alpha_schedule == ((3000.0, 0.6), (3500.0, 0.8)) and arm.max_delta == 3.0
-  assert len(arm.pose_library) == 6 and arm.pose_prob_schedule == ((3000.0, 0.0), (3500.0, 0.35))
-  assert arm.prob_mirrored == 0.3
-  assert cfg.events["payload_reset"].params["max_mass_schedule"] == ((0.0, 2.0),)
-  assert cfg.events["payload_change"].params["max_mass_schedule"] == ((0.0, 2.0),)
-  stages = cfg.curriculum["command_vel"].params["velocity_stages"]
-  assert stages == [{"step": 0, "lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)}]
+  assert arm.target_ranges == C.RUN5_ARM_RANGES and not arm.pose_library and arm.prob_mirrored == 0.0
+  assert arm.alpha_schedule[-1] == (sched(8000), 1.0)
+  # Run 3's curricula are back (not run 4's "everything from the start").
+  assert ev["payload_reset"].params["max_mass_schedule"][-1] == (sched(7500), 2.0)
+  assert len(cfg.curriculum["command_vel"].params["velocity_stages"]) == 2
 
 
 def test_push_strength():

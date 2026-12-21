@@ -12,7 +12,10 @@ arm, then the right arm, then both.
 The script is a pure function of time since it started, so the +0.1 s and
 +0.3 s previews the policy reads are exact.
 
-Two sets, picked by the policy name:
+Sets, picked by the policy name (run3 if the name has no set of its own):
+  run5  run 4's motions inside run 5's trained range (t2_constants
+        RUN5_ARM_RANGES): the overhead reach becomes a forward reach at
+        shoulder height.
   run4  full size, the kitchen poses run 4 was trained on (t2_constants
         KITCHEN_ARM_POSES; checked on the model: no arm-body contact).
   run3  reduced to what run 3 was trained on (shoulder pitch -0.70 .. +1.10,
@@ -40,6 +43,13 @@ MOTIONS = {
     3: ("backward 45 deg", [(1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0)]),
     4: ("high reach", [(-2.5, -1.3, 0.0, -0.3, 0.0, 0.0, 0.0)]),
     5: ("carry across", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0), (-1.2, -0.5, 0.0, -1.0, 0.0, 0.0, 0.0)]),
+  },
+  "run5": {
+    1: ("forward pick-up", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0)]),
+    2: ("lift away from the body", [(0.2, -0.2, 0.0, -0.5, 0.0, 0.0, 0.0)]),
+    3: ("backward 45 deg", [(1.0, -1.3, 0.0, -0.5, 0.0, 0.0, 0.0)]),
+    4: ("reach forward, shoulder height", [(-1.2, -1.3, 0.0, -0.15, 0.0, 0.0, 0.0)]),
+    5: ("carry across", [(-1.0, -1.3, 0.0, -1.2, 0.0, 0.0, 0.0), (-1.0, -0.5, 0.0, -1.0, 0.0, 0.0, 0.0)]),
   },
   "run3": {
     1: ("forward pick-up", [(-0.7, -1.3, 0.0, -1.0, 0.0, 0.0, 0.0)]),

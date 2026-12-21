@@ -23,6 +23,11 @@ Trajectory, per arm (spec section "Arm reference generator"):
   Self-collision guard: if an arm presses on the robot with more than 10 N for
   more than 0.1 s, that arm gets a new target from where it is now.
 
+Run 5: with target_ranges set, a random target is default + alpha * u * (hi -
+default) for u >= 0 and default + alpha * u * (default - lo) for u < 0, with
+u uniform in [-1, 1] per joint: alpha 1 reaches the per-joint range (left arm
+given, right arm mirrored); max_delta is then not used.
+
 Run 4: with probability p (curriculum), a new target is one of the predefined
 kitchen poses (t2_constants.KITCHEN_ARM_POSES, mirrored for the right arm)
 plus +-0.15 rad per joint, instead of a random one.
@@ -98,6 +103,9 @@ class ArmReferenceCommandCfg(CommandTermCfg):
   # Fixed alpha for play / tests; None means use the schedule.
   alpha_override: float | None = None
   arm_joint_names: tuple[str, ...] = field(default_factory=lambda: tuple(C.ARM_JOINTS))
+  # Run 5: per-joint (lo, hi) target range for the left arm at alpha 1
+  # (right arm mirrored); None = run 3's default +- min(half range, max_delta).
+  target_ranges: tuple[tuple[float, float], ...] | None = None
   # Run 4: kitchen pose library (absolute left-arm poses; empty = off).
   pose_library: tuple[tuple[float, ...], ...] = ()
   # (training iteration, probability that a new target is a library pose).
@@ -136,6 +144,17 @@ class ArmReferenceCommand(CommandTerm):
     self.soft_lo = mid - 0.9 * half
     self.soft_hi = mid + 0.9 * half
     self.delta = half.clamp(max=cfg.max_delta)
+    self.span_hi = self.span_lo = None
+    if cfg.target_ranges is not None:
+      lo_l = torch.tensor([r[0] for r in cfg.target_ranges], device=dev, dtype=torch.float)
+      hi_l = torch.tensor([r[1] for r in cfg.target_ranges], device=dev, dtype=torch.float)
+      sg = torch.tensor(cfg.mirror_signs, device=dev, dtype=torch.float)
+      # Right arm: mirrored joints swap and negate the bounds.
+      lo_r = torch.where(sg > 0, lo_l, -hi_l)
+      hi_r = torch.where(sg > 0, hi_l, -lo_l)
+      lo, hi = torch.stack([lo_l, lo_r]), torch.stack([hi_l, hi_r])  # (2, 7), broadcast over robots
+      self.span_hi = (hi - self.default).clamp(min=0.0)
+      self.span_lo = (self.default - lo).clamp(min=0.0)
     if cfg.pose_library:
       left = torch.tensor(cfg.pose_library, device=dev, dtype=torch.float)  # (P, 7)
       signs = torch.tensor(cfg.mirror_signs, device=dev, dtype=torch.float)
@@ -208,7 +227,11 @@ class ArmReferenceCommand(CommandTerm):
   def _sample_targets(self, env_ids: torch.Tensor) -> torch.Tensor:
     u = torch.rand(len(env_ids), NUM_ARMS, JOINTS_PER_ARM, device=self.device) * 2 - 1
     on = self.active[env_ids].unsqueeze(-1).float()
-    t = self.default[env_ids] + self.alpha * on * u * self.delta
+    if self.span_hi is not None:
+      span = torch.where(u >= 0, self.span_hi[env_ids], self.span_lo[env_ids])
+      t = self.default[env_ids] + self.alpha * on * u * span
+    else:
+      t = self.default[env_ids] + self.alpha * on * u * self.delta
     p = self.pose_prob
     if self.library is not None and p > 0.0:
       k = len(env_ids)

@@ -5,7 +5,7 @@
 
 Step: a file in sim2real_t2/steps/, by number or name ("01", "01_takeover_stand").
 Policy: run3 | run4 (sim2real_t2/policies/<name>.onnx) or --onnx <file>. The
-policy name also picks the arm set (run 3 reduced, run 4 full size).
+policy name also picks the arm set (core/arm_motions.py: run3, run4, run5).
 
 Keys (in this terminal):
   Enter      take over: our pose first (smooth 3 s move) or direct, as the
@@ -19,7 +19,13 @@ Walking commands: the joystick on the robot. In sim (or with --keyboard-cmd):
   space      zero command
 Commands are limited to the step file's limits.
 
-Phases (logged): 0 Booster standing, 1 moving to our pose, 2 policy, 3 damping.
+Phases (logged): 0 Booster standing, 1 moving to our pose, 2 policy (or probe), 3 damping.
+
+Probe steps (step file "mode: probe", e.g. 06_joint_probe): no policy. After the
+takeover the program holds the default pose with the training gains; "a"
+starts the joint probe (core/probe.py), one waist / leg joint at a time. For
+the robot hanging in the gantry, feet off the ground; in sim the trunk is
+held in the air ("hang: true").
 No clipping, no tilt stop: the E-stop is the safety.
 """
 
@@ -46,6 +52,7 @@ sys.path.insert(0, SIM2REAL)
 from core import robot_config as R  # noqa: E402
 from core.arm_motions import ArmScript, NoArms  # noqa: E402
 from core.logger import RunLogger  # noqa: E402
+from core.probe import JointProbe  # noqa: E402
 from core.walk_policy import WalkPolicy, projected_gravity  # noqa: E402
 
 WAIT, MOVE, POLICY, DAMPING = 0, 1, 2, 3
@@ -166,13 +173,19 @@ def main() -> None:
   args = ap.parse_args()
 
   step_name, step = find_step(args.step)
+  probe_mode = step.get("mode", "policy") == "probe"
   onnx = args.onnx or os.path.join(SIM2REAL, "policies", f"{args.policy}.onnx")
-  if not os.path.exists(onnx):
+  if probe_mode:
+    args.policy = "probe"
+  elif not os.path.exists(onnx):
     raise SystemExit(f"no policy file {onnx} (see the README: copy the ONNX file there)")
-  arm_set = "run4" if "run4" in args.policy else "run3"
+  from core.arm_motions import MOTIONS
+
+  arm_set = next((k for k in MOTIONS if k in args.policy), "run3")
   motions = step.get("arm_motions") or []
   arms = ArmScript(arm_set, motions) if motions else NoArms()
-  policy = WalkPolicy(onnx)
+  policy = None if probe_mode else WalkPolicy(onnx)
+  probe = JointProbe() if probe_mode else None
   cmd = Command(step.get("command_limits", {}))
   start = step["start"]
   assert start in ("our_pose", "direct"), start
@@ -180,7 +193,7 @@ def main() -> None:
   if args.target == "sim":
     from deploy.backend_sim import SimBackend
 
-    robot = SimBackend(args.model, viewer=args.viewer, realtime=not args.fast)
+    robot = SimBackend(args.model, viewer=args.viewer, realtime=not args.fast, hang=bool(step.get("hang", False)))
   else:
     from deploy.backend_real import RealBackend
 
@@ -190,14 +203,18 @@ def main() -> None:
   stamp = time.strftime("%Y%m%d_%H%M%S")
   folder = os.path.join(SIM2REAL, "logs", args.target, f"{stamp}_{args.policy}_{step_name}")
   log = RunLogger(folder, {
-    "step": step_name, "step_cfg": step, "policy": args.policy, "onnx": onnx, "onnx_sha256": policy.sha256,
+    "step": step_name, "step_cfg": step, "policy": args.policy, "onnx": None if probe_mode else onnx,
+    "onnx_sha256": None if probe_mode else policy.sha256,
     "arm_set": arm_set, **robot.meta(), "command_source": "joystick" if use_sticks else "keyboard",
   })
 
   print(f"\n=== {step_name}: {step.get('description', '').strip()}")
-  print(f"policy {args.policy} ({os.path.basename(onnx)}, sha {policy.sha256}), arm set {arm_set}, motions {motions or 'none'}")
+  if probe_mode:
+    print(f"joint probe: no policy; {len(R.POLICY_JOINTS)} joints, {probe.total_s:.0f} s after 'a'")
+  else:
+    print(f"policy {args.policy} ({os.path.basename(onnx)}, sha {policy.sha256}), arm set {arm_set}, motions {motions or 'none'}")
   print(f"start: {start}; limits {step.get('command_limits', {})}; planned {step.get('duration_s', '?')} s; log {folder}")
-  print("keys: Enter take over | a arm script | s stop (damping) | q quit" +
+  print("keys: Enter take over | a " + ("start the joint probe" if probe_mode else "arm script") + " | s stop (damping) | q quit" +
         ("" if use_sticks else " | arrows / z x / space: command") + "\n")
 
   keys = Keys(parse_timed_keys(args.keys))
@@ -220,12 +237,16 @@ def main() -> None:
           if not robot.set_mode("custom"):
             print("could not enter custom mode; still in Booster's mode")
             continue
-          policy.reset()
+          if policy is not None:
+            policy.reset()
           if start == "our_pose":
             phase, t_phase, move_from = MOVE, now, robot.read_state()["q"]
           else:
             phase, t_phase = POLICY, now
           print(f"\n[{now:6.1f} s] take over ({start})")
+        elif k == "a" and phase == POLICY and probe_mode:
+          probe.start(now)
+          print(f"\n[{now:6.1f} s] joint probe started ({probe.total_s:.0f} s)")
         elif k == "a" and phase == POLICY and motions:
           arms.start(now)
           print(f"\n[{now:6.1f} s] arm script started ({arms.total_s:.0f} s)")
@@ -251,8 +272,13 @@ def main() -> None:
         robot.send(q_t, kp, kd)
         if s >= 1.0:
           phase, t_phase = POLICY, now
-          print(f"\n[{now:6.1f} s] our pose reached: policy starts")
-      if phase == POLICY:
+          print(f"\n[{now:6.1f} s] our pose reached: " + ("holding it (a: start the probe)" if probe_mode else "policy starts"))
+      probe_joint, probe_seg = -1, -1
+      if phase == POLICY and probe_mode:
+        q_t, probe_joint, probe_seg = probe.at(now)
+        kp, kd = R.KP, R.KD
+        robot.send(q_t, kp, kd)
+      elif phase == POLICY:
         arm_obs = arms.observation(now)
         obs = policy.observation(st["gyro"], st["quat"], st["q"], st["dq"], command, arm_obs)
         ti = time.perf_counter()
@@ -273,6 +299,7 @@ def main() -> None:
         "t": now, "phase": phase, "q": st["q"], "dq": st["dq"], "tau": st["tau"], "quat": st["quat"],
         "gyro": st["gyro"], "command": command, "arm_obs": arms.observation(now), "obs": obs, "action": action,
         "q_target": q_t, "kp": kp, "kd": kd, "infer_ms": infer_ms, "loop_ms": (time.perf_counter() - t_loop) * 1000,
+        "probe_joint": probe_joint, "probe_seg": probe_seg,
       }
       if "root_pos" in st:
         row["root_pos"], row["root_vel_w"] = st["root_pos"], st["root_vel_w"]
@@ -282,6 +309,8 @@ def main() -> None:
         last_status = now
         h = f" h {st['root_pos'][2]:.2f} m" if "root_pos" in st else ""
         arm_txt = f" | {arms.label(now)}" if motions and phase == POLICY else ""
+        if probe_mode and phase == POLICY:
+          arm_txt = f" | {probe.label(now)}"
         print(f"\r[{now:6.1f} s] {PHASE_NAMES[phase]:<18} t {now - t_phase:5.1f} s | cmd {command[0]:+.2f} "
               f"{command[1]:+.2f} {command[2]:+.2f} | tilt {tilt_deg(st['quat']):4.1f} deg{h} | "
               f"infer {infer_ms:.2f} ms{arm_txt}".ljust(150), end="", flush=True)

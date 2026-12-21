@@ -2,7 +2,7 @@ description: >
   Faster walking: forward up to 0.5 m/s; then walking at about 0.3 m/s with
   arm motions 1 and 3 (press a while walking).
   Pass if it follows the command and stops within about 2 steps.
-start: our_pose
+start: direct
 duration_s: 240
 command_limits: {vx_forward: 0.5, vx_backward: 0.2, vy: 0.2, yaw: 0.3}
 arm_motions: [1, 3]

@@ -66,6 +66,23 @@ Options: `--model a|b` sim model (a training, b Booster official, default b);
 `--keys "2:enter 6:a 60:s 61:q"` timed keys for an unattended run (add `--fast`
 to run faster than real time).
 
+## Joint probe (step 06)
+
+Robot hanging in the gantry, feet off the ground. No policy: Enter takes over
+and moves to our default pose (3 s), which is then held with the training
+gains; `a` starts the probe, one waist / leg joint at a time (hold, +0.1 rad
+step, back, slow and fast sine), about 2 min 40 s; `q` when it says finished.
+
+```bash
+python sim2real_t2/deploy/run_step.py 06 --target real --keyboard-cmd     # on the Thor
+python sim2real_t2/deploy/run_step.py 06 --target sim --viewer            # same in sim (trunk held in the air)
+python sim2real_t2/tools/probe_report.py <real probe run> <sim probe run>
+```
+
+The report gives per joint: holding offset and torque, step delay / rise /
+overshoot, amplitude and lag at 0.5 Hz and 2 Hz, and how often the joint
+sticks at slow motion; then left against right.
+
 ## Reading a log
 
 ```bash

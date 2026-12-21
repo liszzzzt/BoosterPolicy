@@ -76,6 +76,32 @@ OFFICIAL_STAND_POSE = {
     for joint, q in (("hip_pitch_joint", 0.0), ("knee_pitch_joint", 0.23), ("ankle_pitch_joint", -0.18))
 }
 
+# Booster's standing pose as measured on the real T2 (21 Dec, /low_state in
+# Booster's walking mode): knee 0.18-0.19, ankle pitch -0.15, hip pitch ~0.
+# Run 5 starts half of the episodes here (+-0.05 rad), for the direct takeover.
+REAL_STAND_POSE = {
+  f"{side}_{joint}": q
+  for side in ("left", "right")
+  for joint, q in (("hip_pitch_joint", 0.0), ("knee_pitch_joint", 0.19), ("ankle_pitch_joint", -0.15))
+}
+
+# Run 5 random arm targets: per-joint range (left arm, absolute rad, right arm
+# mirrored) reached at the end of the arm curriculum. Run 3's range was
+# default +- 0.6 * min(half range, 1.5): shoulder pitch -0.70..1.10, shoulder
+# roll -1.37..-0.40, elbow pitch +-0.90, elbow yaw -1.13..-0.11, wrist pitch
+# +-0.90, wrist yaw +-0.43, wrist roll +-0.69. Run 5 is slightly wider, most of
+# all forward (shoulder pitch to -1.2, about shoulder height) and in the elbow
+# bend; no overhead reach (run 4 / 4b, unstable). All inside the soft limits.
+RUN5_ARM_RANGES = (
+  (-1.20, 1.20),   # shoulder pitch (negative = forward)
+  (-1.37, -0.20),  # shoulder roll (towards 0 = arm out sideways)
+  (-1.10, 1.10),   # elbow pitch
+  (-1.60, -0.11),  # elbow yaw (the elbow bend)
+  (-1.10, 1.10),   # wrist pitch
+  (-0.50, 0.50),   # wrist yaw
+  (-0.80, 0.80),   # wrist roll
+)
+
 # Run 4: predefined kitchen arm poses, absolute left-arm targets in
 # LEFT_ARM_JOINTS order (shoulder pitch, shoulder roll, elbow pitch, elbow yaw,
 # wrist pitch, wrist yaw, wrist roll). Checked on the model (20 Dec): inside the

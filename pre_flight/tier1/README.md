@@ -11,7 +11,7 @@ cached after that.
 | `02_arm_reference` | Arm reference generator: alpha schedule; arms stay still at alpha 0; joint speed ≤ 1 rad/s; smooth; inside soft limits; +0.1 s / +0.3 s previews exact; inactive arms never move; arm PD tracks the reference; 30% / 70% robot selection |
 | `03_hoisted_hold` | Robot held in the air: legs hold the default pose; shoulder sag at a forward reach (~9°) and with 2 kg in each hand (~16°) |
 | `04_standing_contacts` | Robots standing with zero output: both feet in contact, feet carry the weight, no self-contact, every reward term finite, standing-stance reward ≈ 1 |
-| `05_payload` | Payload up to 2 kg (run 4), 50% of hands loaded, CoM within 5 cm, critic sees the masses |
+| `05_payload` | Payload schedule (0 / ≤1 kg / ≤2 kg by iteration), 50% of hands loaded, CoM within 5 cm, critic sees the masses |
 | `06_viewer` | Not a test: how to watch the task in the viewer |
 | `07_speed` | Not a test: benchmark of what makes the simulation slow |
 | `08_diagnostics` | Run 2 diagnostics registered, finite and sensible while standing |

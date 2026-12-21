@@ -11,6 +11,9 @@ Robot modes, as stand-ins for Booster's:
   custom             the runner's joint commands
   damping            kp 0, preparation kd (the robot sinks, as in the gantry)
 
+hang=True (probe steps): the trunk is held 0.35 m higher than standing, so the
+feet are off the ground, as the robot hanging in the gantry.
+
 Extra truth for the log (not available on the robot): trunk position and
 velocity in the world.
 """
@@ -33,17 +36,19 @@ DECIMATION = int(round(R.POLICY_DT / PHYSICS_DT))  # 10
 class SimBackend:
   name = "sim"
 
-  def __init__(self, model: str = "a", viewer: bool = False, realtime: bool = True):
+  def __init__(self, model: str = "a", viewer: bool = False, realtime: bool = True, hang: bool = False):
     path = models.model_path(model)
     self.m = mujoco.MjModel.from_xml_path(path)
     models.check_joint_order(self.m)
     self.m.opt.timestep = PHYSICS_DT
     self.d = mujoco.MjData(self.m)
     height = models.standing_height(self.m, R.OFFICIAL_POS)
-    self.d.qpos[:3] = (0.0, 0.0, height)
+    self.hang = hang
+    self.d.qpos[:3] = (0.0, 0.0, height + (0.35 if hang else 0.0))
     self.d.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
     self.d.qpos[7:] = R.OFFICIAL_POS
     mujoco.mj_forward(self.m, self.d)
+    self.root_hold = self.d.qpos[:7].copy()
     self.model_name, self.model_path = model, path
     self.realtime = realtime
     self.mode = "booster_standing"
@@ -56,7 +61,8 @@ class SimBackend:
       self.viewer.cam.elevation = -15
       self.viewer.cam.distance = 3.0
     self._next = time.perf_counter()
-    print(f"[sim] model ({model}) {path}\n[sim] start: Booster standing pose, trunk at {height:.3f} m")
+    print(f"[sim] model ({model}) {path}\n[sim] start: Booster standing pose, trunk at {self.d.qpos[2]:.3f} m"
+          + (" (hanging, feet off the ground)" if hang else ""))
 
   # -- the same interface as the real backend --------------------------------------
 
@@ -95,6 +101,9 @@ class SimBackend:
       tau = self.cmd_kp * (self.cmd_q - q) - self.cmd_kd * dq
       self.d.ctrl[:] = np.clip(tau, -R.EFFORT, R.EFFORT)
       mujoco.mj_step(self.m, self.d)
+      if self.hang:  # trunk held in place (gantry)
+        self.d.qpos[:7] = self.root_hold
+        self.d.qvel[:6] = 0.0
     if self.viewer is not None:
       if not self.viewer.is_running():
         return False
@@ -114,4 +123,4 @@ class SimBackend:
       self.viewer.close()
 
   def meta(self) -> dict:
-    return {"target": "sim", "model": self.model_name, "model_path": self.model_path}
+    return {"target": "sim", "model": self.model_name, "model_path": self.model_path, "hang": self.hang}

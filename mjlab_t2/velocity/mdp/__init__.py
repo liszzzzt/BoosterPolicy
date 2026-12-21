@@ -12,6 +12,8 @@ from .t2_terms import (
   kd_absolute,
   payload_mass,
   payload_masses,
+  projected_gravity_imu_bias,
+  resample_imu_bias,
   reset_joints_t2,
   solver_at_limit,
   stand_still_feet,

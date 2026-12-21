@@ -8,8 +8,9 @@ Changes from the training config, to make the checks repeatable:
     function directly instead)
   * every robot gets a zero velocity command
   * arms stay at default unless a test moves them (no kitchen poses either)
-  * every robot starts from the default pose (run 4 trains half of the starts
-    from Booster's official pose, with offsets on the rest)
+  * every robot starts from the default pose (run 4/5 train half of the starts
+    from Booster's standing pose, with offsets on the rest)
+  * no IMU tilt (run 5 trains with up to +-2 deg)
 Domain randomization (gains, masses, friction, ...) stays ON, so the numbers
 the tests print are what training will see.
 """
@@ -47,6 +48,8 @@ def env_cfg():
   reset = cfg.events["reset_robot_joints"].params
   reset["prob_official"] = 0.0
   reset["offset_range"] = (0.0, 0.0)
+  cfg.observations["actor"].terms["projected_gravity"].params["max_angle_deg"] = 0.0
+  cfg.events["imu_bias"].params["max_angle_deg"] = 0.0
   return cfg
 
 

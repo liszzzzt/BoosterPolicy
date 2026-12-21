@@ -54,7 +54,7 @@ def main() -> None:
   m = build_t2_model()
   arm_lim = np.array([m.jnt_range[m.joint(j).id] for j in C.LEFT_ARM_JOINTS])
   mid, half = arm_lim.mean(1), (arm_lim[:, 1] - arm_lim[:, 0]) / 2
-  for s in ("run3", "run4"):
+  for s in ("run3", "run4", "run5"):
     w = np.array([w for _, wps in MOTIONS[s].values() for w in wps])
     check(f"{s} arm waypoints inside the soft limits", (np.abs(w - mid) <= 0.9 * half + 1e-6).all())
   w3 = np.array([w for _, wps in MOTIONS["run3"].values() for w in wps])
@@ -62,6 +62,10 @@ def main() -> None:
   reach = np.minimum(half, 1.5) * 0.6
   check("run3 arm waypoints inside run 3's trained range (default +- 0.6 * min(half range, 1.5))",
         (np.abs(w3 - d) <= reach + 1e-6).all())
+
+  w5 = np.array([w for _, wps in MOTIONS["run5"].values() for w in wps])
+  lo5 = np.array([r[0] for r in C.RUN5_ARM_RANGES]); hi5 = np.array([r[1] for r in C.RUN5_ARM_RANGES])
+  check("run5 arm waypoints inside run 5's trained range (RUN5_ARM_RANGES)", ((w5 >= lo5 - 1e-6) & (w5 <= hi5 + 1e-6)).all())
 
   for path in args.onnx:
     import onnxruntime as ort

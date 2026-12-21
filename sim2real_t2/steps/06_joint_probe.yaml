@@ -1,0 +1,12 @@
+description: >
+  Joint probe, robot hanging in the gantry with the feet off the ground. No
+  policy: after the takeover the default pose is held with the training gains;
+  press a to move one waist / leg joint at a time (hold, +0.1 rad step, back,
+  slow sine, fast sine). About 2 min 40 s. Run the same in sim for comparison.
+  Read with tools/probe_report.py.
+mode: probe
+hang: true
+start: our_pose
+duration_s: 165
+command_limits: {vx_forward: 0.0, vx_backward: 0.0, vy: 0.0, yaw: 0.0}
+arm_motions: []

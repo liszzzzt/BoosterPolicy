@@ -39,16 +39,15 @@ STEPS_PER_ITERATION = 24  # PPO rollout length; iteration -> env step conversion
 # 10,000-iteration run (run 1) and multiplied by RUN_SCALE, so changing the run
 # length is one number. Run 2 and 3: 3,000 iterations -> 0.3 (agreed 19 Dec).
 RUN_SCALE = 3000 / 10_000
-# Run 4b (21 Dec) fine-tunes run 3's final checkpoint for 2,000 iterations.
-# Resuming restores the environment's step counter (mjlab runner), so the
-# schedules read run 3's iteration count: run 4b's schedules (section "run 4"
-# at the end) start at RESUME_ITERATION. Run 4 missed this and got every new
-# arm setting at full strength on its first iteration.
-RUN_ITERATIONS = 2000
-RUN_NAME = "run4b"
-RESUME_ITERATION = 3000  # run 3's length
-# Resume with a fresh optimizer (learning rate back to 1e-3), see runner.py.
-# Run 4 loaded run 3's optimizer, stayed at the 1e-5 floor and never learned.
+# Run 5 (21 Dec): run 3's recipe trained from scratch (3,000 iterations, the
+# schedules above), with the sim-to-real changes from the first hardware day
+# and a slightly wider arm range (section "run 5" at the end). Runs 4 / 4b
+# (fine-tunes of run 3) did not learn: the adaptive learning rate stayed at
+# its floor while the action noise grew.
+RUN_ITERATIONS = 3000
+RUN_NAME = "run5"
+# When resuming a run (train --agent.resume True), load the policy without its
+# optimizer state, see runner.py. Not used by a run from scratch.
 FRESH_OPTIMIZER_ON_RESUME = True
 
 
@@ -353,43 +352,69 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.metrics["solver_at_limit"] = MetricsTermCfg(func=t2_mdp.solver_at_limit, per_substep=True)
   cfg.metrics.update(t2_mdp.diagnostic_metric_cfgs())  # run 2 diagnostics (logging only)
 
-  # ---------------------------------------------------------------- run 4
-  # Run 4b fine-tunes run 3's final checkpoint. Run 3's curriculum is finished,
-  # so its end values hold from the first iteration; only the new arm settings
-  # ramp up, over the first 500 iterations after RESUME_ITERATION.
-  # 1. Half of the episodes start from Booster's official standing pose, the
-  #    rest from the default pose with +-0.1 rad on the 15 policy joints.
+  # ---------------------------------------------------------------- run 5
+  # Sim-to-real changes from the first hardware day (21 Dec, run 3 on the T2).
+  # 1. Half of the episodes start from Booster's standing pose as measured on
+  #    the robot (+-0.05 rad), for the direct takeover; the rest from the
+  #    default pose with +-0.1 rad on the 15 policy joints.
   ev["reset_robot_joints"] = EventTermCfg(
     mode="reset",
     func=t2_mdp.reset_joints_t2,
     params={
-      "official_pose": dict(C.OFFICIAL_STAND_POSE),
+      "official_pose": dict(C.REAL_STAND_POSE),
+      "official_jitter": 0.05,
       "prob_official": 0.5,
       "offset_joint_names": tuple(C.POLICY_JOINTS),
       "offset_range": (-0.1, 0.1),
     },
   )
-  # 2. Full arm workspace: random targets up to alpha 0.8 of the half range
-  #    (no 1.5 rad cap), and the kitchen poses at full size for up to 35% of
-  #    new targets.
+  # 2. Trunk centre of mass +-5 cm forward/back, +-4 cm sideways, +-3 cm up/down
+  #    (was +-2.5 / 2.5 / 3): the real robot leaned ~4 deg more than sim.
+  ev["base_com"].params["ranges"] = {0: (-0.05, 0.05), 1: (-0.04, 0.04), 2: (-0.03, 0.03)}
+  # 3. Extra trunk mass 0-2 kg (point mass at the trunk's centre of mass; the
+  #    real robot's weight is not known exactly).
+  ev["trunk_mass"] = EventTermCfg(
+    mode="startup",
+    func=dr.body_mass,
+    params={
+      "ranges": (0.0, 2.0),
+      "operation": "add",
+      "asset_cfg": SceneEntityCfg("robot", body_names=(f"^{C.ROOT_BODY}$",)),
+    },
+  )
+  # 4. IMU tilt: the policy sees gravity through a fixed random tilt of up to
+  #    +-2 deg in roll and pitch, new at each episode start.
+  imu_deg = 2.0
+  actor["projected_gravity"].func = t2_mdp.projected_gravity_imu_bias
+  actor["projected_gravity"].params = {"max_angle_deg": imu_deg}
+  ev["imu_bias"] = EventTermCfg(mode="reset", func=t2_mdp.resample_imu_bias, params={"max_angle_deg": imu_deg})
+  # 5. Joint offsets +-0.04 rad (was +-0.015): left / right difference on the robot.
+  ev["encoder_bias"].params["bias_range"] = (-0.04, 0.04)
+  # 6. Joint friction 0-1.5 Nm on waist and legs (arms and head stay 0-0.3),
+  #    plus 0-1 Nm*s/rad extra joint damping on waist and legs: the real gait
+  #    twisted ~3.5x more than sim.
+  ev["joint_friction"].params["asset_cfg"] = SceneEntityCfg(
+    "robot", joint_names=_exact(C.HEAD_JOINTS + C.LEFT_ARM_JOINTS + C.RIGHT_ARM_JOINTS)
+  )
+  ev["joint_friction_legs"] = EventTermCfg(
+    mode="startup",
+    func=dr.joint_friction,
+    params={"ranges": (0.0, 1.5), "operation": "abs", "asset_cfg": SceneEntityCfg("robot", joint_names=_exact(C.POLICY_JOINTS))},
+  )
+  ev["joint_damping_legs"] = EventTermCfg(
+    mode="startup",
+    func=dr.joint_damping,
+    params={"ranges": (0.0, 1.0), "operation": "add", "asset_cfg": SceneEntityCfg("robot", joint_names=_exact(C.POLICY_JOINTS))},
+  )
+  # 7. Foot friction from 0.25 (was 0.3).
+  ev["foot_friction"].params["ranges"] = (0.25, 1.6)
+  # 8. Arms: random targets in a per-joint range, slightly wider than run 3
+  #    (t2_constants.RUN5_ARM_RANGES, no overhead), reached at the end of the
+  #    arm curriculum (same timing as run 3: alpha 0 -> 0.5 -> 1.0).
   arm_cfg = cfg.commands["arm_ref"]
   assert isinstance(arm_cfg, t2_mdp.ArmReferenceCommandCfg)
-  arm_cfg.max_delta = 3.0
-  r0 = float(RESUME_ITERATION)
-  arm_cfg.alpha_schedule = ((r0, 0.6), (r0 + 500.0, 0.8))
-  arm_cfg.pose_library = tuple(C.KITCHEN_ARM_POSES.values())
-  arm_cfg.pose_prob_schedule = ((r0, 0.0), (r0 + 500.0, 0.35))
-  # 3. In 30% of the robots with both arms active, the right arm mirrors the
-  #    left (two-handed motions, as in the hardware test's "both arms" part).
-  arm_cfg.prob_mirrored = 0.3
-  # 4. Run 3's end state from the start: payloads up to 2 kg, wide commands.
-  for name in ("payload_reset", "payload_change"):
-    ev[name].params = dict(ev[name].params, max_mass_schedule=((0.0, 2.0),))
-  wide = {"lin_vel_x": (-0.6, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-0.8, 0.8)}
-  cfg.curriculum["command_vel"].params["velocity_stages"] = [{"step": 0, **wide}]
-  twist.ranges.lin_vel_x = wide["lin_vel_x"]
-  twist.ranges.lin_vel_y = wide["lin_vel_y"]
-  twist.ranges.ang_vel_z = wide["ang_vel_z"]
+  arm_cfg.target_ranges = C.RUN5_ARM_RANGES
+  arm_cfg.alpha_schedule = ((0.0, 0.0), (sched(2000), 0.0), (sched(4000), 0.5), (sched(8000), 1.0))
 
   # ---------------------------------------------------------------- play
   if play:
@@ -405,8 +430,6 @@ def t2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # Arm amplitude in play mode. mjlab's play command can't change task
     # settings, so it is read from an environment variable:
     #   T2_PLAY_ARM_ALPHA=0 play Mjlab-T2-Velocity-Flat   (arms still)
-    arm.alpha_override = float(os.environ.get("T2_PLAY_ARM_ALPHA", "0.6"))
-    # Share of kitchen poses among new arm targets (run 4), same way:
-    #   T2_PLAY_POSE_PROB=1 play Mjlab-T2-Velocity-Flat   (kitchen poses only)
-    arm.pose_prob_override = float(os.environ.get("T2_PLAY_POSE_PROB", "0.35"))
+    # Run 5: alpha 1 = the full RUN5_ARM_RANGES.
+    arm.alpha_override = float(os.environ.get("T2_PLAY_ARM_ALPHA", "1.0"))
   return cfg

@@ -7,8 +7,12 @@
   standing_stance         reward: feet side by side when the command is zero
   stand_still_feet        reward (run 3): foot speed when the command is zero
   joint_pos_limits_t2     reward: mjlab's soft-limit penalty, with T2 overrides
-  reset_joints_t2         event (run 4): start from Booster's official standing
-                          pose or from the default pose with random offsets
+  reset_joints_t2         event (run 4/5): start from Booster's standing pose
+                          (+- official_jitter) or from the default pose with
+                          random offsets
+  projected_gravity_imu_bias  observation (run 5): projected gravity seen
+                          through a fixed random IMU tilt per robot
+  resample_imu_bias       event (run 5): new IMU tilt at each episode start
 """
 
 from __future__ import annotations
@@ -49,9 +53,10 @@ def reset_joints_t2(
   prob_official: float,
   offset_joint_names: tuple[str, ...],
   offset_range: tuple[float, float],
+  official_jitter: float = 0.0,
   asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> None:
-  """Run 4 episode start. With probability prob_official: Booster's official
+  """Run 4/5 episode start. With probability prob_official: Booster's official
   standing pose (the joints in official_pose, the rest at default). Otherwise:
   the default pose plus a uniform offset on offset_joint_names. Zero velocity,
   clamped to the soft limits. Replaces mjlab's reset_joints_by_offset."""
@@ -69,7 +74,7 @@ def reset_joints_t2(
   official = torch.rand(k, device=env.device) < prob_official
   # Official envs: default everywhere except the official joints (no offsets).
   base = robot.data.default_joint_pos[env_ids].clone()
-  base[:, ofc_ids] = ofc_q
+  base[:, ofc_ids] = ofc_q + torch.empty(k, len(ofc_ids), device=env.device).uniform_(-official_jitter, official_jitter)
   q = torch.where(official.unsqueeze(-1), base, q)
   lim = robot.data.soft_joint_pos_limits[env_ids]
   q = q.clamp(lim[..., 0], lim[..., 1])
@@ -262,3 +267,42 @@ def solver_at_limit(env: ManagerBasedRlEnv) -> torch.Tensor:
 
   niter = wp.to_torch(env.sim.wp_data.solver_niter)
   return (niter >= env.cfg.sim.mujoco.iterations).float()
+
+
+# -- IMU tilt (run 5) -------------------------------------------------------------
+
+
+def _imu_bias(env: ManagerBasedRlEnv, max_angle_deg: float) -> torch.Tensor:
+  """Per-robot (roll, pitch) IMU mounting tilt in rad, created on first use."""
+  bias = getattr(env, "_t2_imu_bias", None)
+  if bias is None:
+    lim = max_angle_deg * torch.pi / 180.0
+    bias = torch.empty(env.num_envs, 2, device=env.device).uniform_(-lim, lim)
+    env._t2_imu_bias = bias
+  return bias
+
+
+def resample_imu_bias(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, max_angle_deg: float) -> None:
+  """New random IMU tilt (uniform +- max_angle_deg in roll and pitch) for env_ids."""
+  env_ids = _all_envs(env, env_ids)
+  bias = _imu_bias(env, max_angle_deg)
+  lim = max_angle_deg * torch.pi / 180.0
+  bias[env_ids] = torch.empty(len(env_ids), 2, device=env.device).uniform_(-lim, lim)
+
+
+def projected_gravity_imu_bias(
+  env: ManagerBasedRlEnv, max_angle_deg: float, asset_cfg: SceneEntityCfg = _ROBOT
+) -> torch.Tensor:
+  """Projected gravity as an IMU tilted by a small fixed (roll, pitch) on the
+  trunk would measure it: g' = Ry(pitch) Rx(roll) g. The real robot leaned
+  about 4 deg more than sim while standing (21 Dec); this keeps the policy from
+  relying on a perfectly mounted IMU."""
+  robot: Entity = env.scene[asset_cfg.name]
+  g = robot.data.projected_gravity_b
+  b = _imu_bias(env, max_angle_deg)
+  cr, sr = torch.cos(b[:, 0]), torch.sin(b[:, 0])
+  cp, sp = torch.cos(b[:, 1]), torch.sin(b[:, 1])
+  x, y, z = g[:, 0], g[:, 1], g[:, 2]
+  y1, z1 = cr * y - sr * z, sr * y + cr * z  # Rx(roll)
+  x2, z2 = cp * x + sp * z1, -sp * x + cp * z1  # Ry(pitch)
+  return torch.stack([x2, y1, z2], dim=-1)
